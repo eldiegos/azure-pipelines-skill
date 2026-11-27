@@ -1,0 +1,12 @@
+# Segundo fichero del fixture de ICON005: mismo paso que en icons.yml con otro icono
+trigger: none
+pr: none
+pool:
+  name: TEST
+jobs:
+  - job: Notificar
+    displayName: "📢 Notificar"
+    timeoutInMinutes: 5
+    steps:
+      - bash: echo hola
+        displayName: "📢 Enviar email (UAT)"                # ICON005 (linea 12): 📧 en icons.yml

@@ -1,0 +1,24 @@
+# GIT001: el primer job hace push sin credencial; el segundo la pasa por GIT_CONFIG_*
+trigger: none
+pr: none
+pool:
+  name: UAT
+jobs:
+  - job: SinCredencial
+    timeoutInMinutes: 10
+    steps:
+      - checkout: self
+      - bash: |
+          set -euo pipefail
+          git push origin HEAD:refs/heads/x
+  - job: CabeceraPorEntorno
+    timeoutInMinutes: 10
+    steps:
+      - checkout: self
+      - bash: |
+          set -euo pipefail
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN" \
+            git push origin HEAD:refs/heads/x
+        env:
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)

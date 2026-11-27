@@ -1,0 +1,50 @@
+# Fixture de las reglas ICON*: cada paso lleva en el comentario la regla que debe saltar
+trigger: none
+pr: none
+
+parameters:
+  - name: modo
+    displayName: "Modo de ejecucion"        # parametro: sin icono a proposito, no salta
+    type: string
+    default: rapido
+    values: [rapido, lento]
+
+schedules:
+  - cron: "0 5 * * 1-5"                   # 07:00 Madrid en verano (UTC)
+    displayName: "Diario"                  # schedule: no salta
+    branches:
+      include: [main]
+
+stages:
+  - stage: Build
+    displayName: "🔨 Compilar"              # bien
+    jobs:
+      - job: Compilar
+        displayName: "Compilar sin icono"   # ICON001 (linea 23)
+        timeoutInMinutes: 10
+        pool:
+          name: TEST
+        steps:
+          - checkout: self
+            displayName: "📌 Checkout pipelines-devops"   # bien
+          - checkout: none
+            displayName: "🔨 Checkout con otro icono"       # ICON004 (linea 31)
+          - bash: echo hola
+            displayName: "2. 🐍 Preparar Python"           # ICON002 (linea 33)
+          - bash: echo hola
+            displayName: "3. 📊 Resumen 📋"                # ICON003 (linea 35)
+          - bash: echo hola
+            displayName: "⚙ Preparar sin selector"          # ICON002 por el selector (linea 37)
+          - task: PublishBuildArtifacts@1
+            displayName: "🧪 Publicar test-summary.json"    # ICON004 (linea 39)
+            inputs:
+              PathtoPublish: "$(Build.ArtifactStagingDirectory)"
+              ArtifactName: resumen
+          - task: PublishTestResults@2
+            displayName: "4. 🧪 Publicar resultados"       # bien
+          - task: Delay@1
+            displayName: "⏳ Esperar"                       # Delay no tiene icono fijo: no salta
+          - bash: echo hola
+            displayName: ${{ parameters.modo }}             # lo pone quien llama: no salta
+          - bash: echo hola
+            displayName: "📧 Enviar email (PRO)"            # bien; ICON005 frente a icons-b.yml

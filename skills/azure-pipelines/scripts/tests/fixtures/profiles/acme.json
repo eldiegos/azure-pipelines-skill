@@ -1,0 +1,32 @@
+{
+  "_comentario": "Perfil de EJEMPLO para los tests de check_pipeline.py: una organizacion ficticia. Sirve tambien de plantilla para escribir un perfil real en scripts/profiles/<org>.json (esquema en references/conventions.md 4.1).",
+  "organizacion": "acme",
+  "detecta": {
+    "remoto": ["dev.azure.com/acme/", "acme.visualstudio.com/", "v3/acme/"]
+  },
+  "pools": {
+    "Default": {"entorno": "PRO", "so": "linux", "agente": "acme-agent-pro", "exigeDemandDeAgente": true},
+    "UAT": {"entorno": "UAT", "so": "linux", "agente": "acme-agent-uat"},
+    "TEST": {"entorno": "TEST", "so": "linux", "agente": "acme-agent-test"},
+    "DEV": {"entorno": "DEV", "so": "windows"}
+  },
+  "hostsInternos": ["\\b[\\w.-]+\\.acme\\.internal\\b"],
+  "soloDesde": [
+    {
+      "patron": "smtprelay",
+      "entornos": ["PRO"],
+      "que": "Relay SMTP",
+      "arreglo": "Envia desde un stage en acme-agent-pro."
+    }
+  ],
+  "sinDescargaDePipelineArtifacts": {
+    "entornos": ["PRO", "UAT"],
+    "motivo": "esos agentes no alcanzan el almacenamiento de Pipeline Artifacts"
+  },
+  "gruposPorEntorno": [
+    {"patron": "(?i)^(?=.*credential).*(PRO|UAT|TEST)$", "prohibidoEn": ["DEV", "HOSTED"]}
+  ],
+  "comandosAusentes": [
+    {"comando": "python", "usa": "python3", "entornos": ["PRO", "UAT", "TEST"]}
+  ]
+}

@@ -1,0 +1,69 @@
+# Valores por defecto que cambian el resultado sin avisar: cada regla salta donde se planta
+trigger: none
+parameters:
+  - name: rama
+    type: string
+    default: main
+  - name: entorno
+    type: string
+    default: test
+    values: [test, pro]
+variables:
+  - group: prod-credentials
+stages:
+  - stage: Build
+    jobs:
+      - job: Package
+        steps:
+          - bash: |
+              read -r VERSION < VERSION
+              echo "##vso[task.setvariable variable=version]$VERSION"
+            name: calc
+            displayName: "🔨 Version"
+          - bash: echo "una sola linea"
+            displayName: "✅ Una linea"
+            condition: eq(variables['x'], 'y')
+  - stage: Deploy
+    condition: eq(variables['Build.SourceBranch'], 'refs/heads/main')
+    jobs:
+      - job: Release
+        condition: ne(variables['Build.Reason'], 'PullRequest')
+        steps:
+          - bash: ./deploy.sh --version $(version)
+            displayName: "🚀 Desplegar"
+            env:
+              RAMA: ${{ parameters.rama }}
+              LIMPIA: ${{ replace(parameters.rama, '$', '') }}
+              ENTORNO: ${{ parameters.entorno }}
+  - stage: Correcto
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    lockBehavior: sequential
+    pool:
+      vmImage: ubuntu-24.04
+    variables:
+      version: $[ stageDependencies.Build.Package.outputs['calc.version'] ]
+    jobs:
+      - deployment: Release2
+        environment: produccion
+        condition: in(dependencies.Otro.result, 'Succeeded', 'Skipped')
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - bash: |
+                    set -euo pipefail
+                    ./deploy.sh --version "$(version)"
+                  displayName: "🚀 Desplegar"
+  - stage: Imagen
+    dependsOn: Build
+    condition: ${{ eq(parameters.entorno, 'pro') }}
+    pool:
+      vmImage: ubuntu-latest
+    jobs:
+      - job: Tarea
+        steps:
+          - task: CopyFiles@1
+            displayName: "📦 Copiar"
+          - task: NodeTool@0
+            displayName: "⚙️ Node"

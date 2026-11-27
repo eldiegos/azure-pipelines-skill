@@ -1,0 +1,179 @@
+# =============================================================================
+# <Nombre del pipeline> - <una linea: que hace>
+# =============================================================================
+# Que hace y por que existe (2-4 lineas). Que NO hace, si se presta a confusion.
+#
+# Disparo: <manual | schedule | trigger de recurso | webhook>. Los cron van en
+# UTC y sin horario de verano: <HH:MM> hora local = <HH:MM> UTC en verano y
+# <HH:MM> UTC en invierno.
+#
+# Stages (cada uno en el agente que alcanza lo que necesita):
+#   1. Work   (pool <pool>, <agente>): <que calcula>; deja <artifact>
+#   2. Notify (pool <pool>, <agente>: <por que este>): <email | chat | wiki>
+#
+# Secretos: <grupo> (solo en el stage <X>): <VARIABLE> para <uso>.
+# Requisitos fuera del YAML: autorizar <grupo/conexion> en este pipeline (sin
+# "Open access"), crear la definicion y lo que pida el perfil de la organizacion.
+# =============================================================================
+#
+# Esqueleto seguro por defecto. Al adaptarlo, conserva estas propiedades:
+#   - trigger explicito: sin el, el pipeline corre en cada push a cualquier rama
+#   - variable groups en el stage que los usa, no en la raiz
+#   - secretos solo por env:, nunca $(SECRETO) dentro del script ni en argv
+#   - parametros con values: o boolean; los string libres, solo por env: y
+#     sin '$': ${{ replace(parameters.x, '$', '') }}
+#   - condition: siempre con funcion de estado: and(succeeded(), ...)
+#   - pool explicito; si es de Microsoft, vmImage con version (no *-latest)
+#   - lockBehavior en el stage que despliega
+#   - timeoutInMinutes en cada job; set -euo pipefail en cada bash
+#   - ficheros temporales en $AGENT_TEMPDIRECTORY con umask 077, nunca /tmp
+#   - nada con secretos dentro de un artifact
+# Nombres de pools, grupos y plantillas: los del perfil de la organizacion
+# (references/<org>.md) o los que ya use el repo. No los inventes.
+# =============================================================================
+
+name: $(Date:yyyyMMdd).$(Rev:rrr)   # rrr: '.10' no queda por debajo de '.9' al comparar como texto
+
+trigger: none
+pr: none                            # solo GitHub/Bitbucket; en Azure Repos manda la politica de rama
+
+# schedules:                        # solo en el YAML principal y en ramas que existan
+#   - cron: "0 5 * 4-10 1-5"
+#     displayName: "<Nombre> (07:00 hora local, horario de verano)"
+#     branches:
+#       include: [main]
+#     always: true                  # false = solo si hubo cambios desde el ultimo run correcto
+#   - cron: "0 6 * 1-3,11-12 1-5"
+#     displayName: "<Nombre> (07:00 hora local, horario de invierno)"
+#     branches:
+#       include: [main]
+#     always: true
+
+resources:
+  repositories:
+    - repository: source
+      type: git
+      name: <proyecto>/<repo>
+      ref: refs/heads/main          # fija la rama (o un tag) que se usa
+
+parameters:
+  - name: dryRun
+    displayName: "Dry run (calcula y publica el artifact, sin enviar ni escribir nada)"
+    type: boolean
+    default: false
+  - name: mode
+    displayName: "Modo"
+    type: string
+    default: auto
+    values: [auto, full]            # values: cierra el parametro; un string libre solo por env:
+  - name: notifyTo
+    displayName: "Destinatarios (separados por comas)"
+    type: string
+    default: "<equipo@ejemplo.org>" # string libre: SOLO via env: y sin '$', nunca dentro del script
+
+variables:
+  - name: SCRIPTS_DIR
+    value: "$(Pipeline.Workspace)/s/<repo-de-pipelines>/scripts/<pipeline>"
+
+stages:
+  # ---------------------------------------------------------------------------
+  # 1. Trabajo
+  # ---------------------------------------------------------------------------
+  - stage: Work
+    displayName: "1. 📊 <Trabajo>"   # icono de su tarea: references/conventions.md 3
+    pool:
+      name: <pool-de-trabajo>
+      demands:
+        - Agent.Name -equals <agente>   # si el pool tiene mas de un agente y solo vale uno
+    variables:
+      - group: <grupo-con-secretos>     # solo aqui: el stage Notify no lo necesita
+    jobs:
+      - job: Run
+        displayName: "📊 <Trabajo>"
+        timeoutInMinutes: 30            # lo que tarda de verdad + margen
+        workspace:
+          clean: all                    # no heredar s/ ni b/ de otro run
+        steps:
+          - checkout: self
+            fetchDepth: 1
+            persistCredentials: false   # true solo si este job hace git push/fetch autenticado
+          - checkout: source
+            fetchDepth: 1
+            persistCredentials: false
+
+          - bash: |
+              set -euo pipefail
+              cd "$SCRIPTS_DIR"
+              python3 -m unittest discover -s tests -v
+            displayName: "🧪 Tests de los scripts"
+            env:
+              SCRIPTS_DIR: $(SCRIPTS_DIR)
+
+          - bash: |
+              set -euo pipefail
+              umask 077                                           # ficheros 600, carpetas 700
+              tmpdir="$(mktemp -d "$AGENT_TEMPDIRECTORY/work.XXXXXX")"
+              trap 'rm -rf "$tmpdir"' EXIT
+              printf 'Authorization: Bearer %s\n' "$API_TOKEN" > "$tmpdir/hdr"   # cabecera por fichero, no en argv
+              mkdir -p "$REPORT_DIR"
+              python3 "$SCRIPTS_DIR/report.py" collect --mode "$MODE" \
+                --auth-header-file "$tmpdir/hdr" --out "$REPORT_DIR/report.json"
+            displayName: "📊 Calcular"
+            env:
+              SCRIPTS_DIR: $(SCRIPTS_DIR)
+              REPORT_DIR: $(Build.ArtifactStagingDirectory)/report
+              MODE: ${{ parameters.mode }}          # restringido por values:
+              API_TOKEN: $(API_TOKEN)               # secreto del grupo: solo por env:
+              # Lo que viene de un webhook o de un string libre, tambien por env:
+              # WORK_ITEM_ID: ${{ parameters.<hook>.resource.id }}
+
+          # Pipeline Artifact: lo que recomienda Microsoft. Si el agente que lo descarga no
+          # alcanza su almacenamiento (se cuelga), PublishBuildArtifacts@1 y
+          # DownloadBuildArtifacts@1: lo dice el perfil de la organizacion.
+          # Nunca publiques ficheros con secretos: un artifact lo lee quien puede ver el build.
+          - publish: "$(Build.ArtifactStagingDirectory)/report"
+            artifact: "<pipeline>-report"
+            displayName: "📦 Publicar informe"
+            condition: succeededOrFailed()
+
+  # ---------------------------------------------------------------------------
+  # 2. Notificacion (en el agente que alcanza el correo o el chat)
+  # ---------------------------------------------------------------------------
+  - stage: Notify
+    displayName: "2. 📧 Avisar"
+    dependsOn: Work
+    condition: and(not(canceled()), ${{ eq(parameters.dryRun, false) }})
+    pool:
+      name: <pool-de-notificacion>
+    jobs:
+      - job: Email
+        displayName: "📧 Email"
+        timeoutInMinutes: 15
+        steps:
+          - checkout: self
+            fetchDepth: 1
+            persistCredentials: false
+
+          # Un agente propio conserva el workspace: sin borrar, un informe de otro run
+          # podria pasar por el de hoy
+          - bash: |
+              set -euo pipefail
+              rm -rf "$REPORT_DIR"
+            displayName: "🧹 Limpiar informe anterior"
+            env:
+              REPORT_DIR: $(Pipeline.Workspace)/<pipeline>-report
+
+          - download: current
+            artifact: "<pipeline>-report"
+            displayName: "📥 Descargar informe"
+
+          - bash: |
+              set -euo pipefail
+              python3 "$SCRIPTS_DIR/send-email.py" --report "$REPORT_DIR/report.json"
+            displayName: "📧 Enviar email"
+            env:
+              SCRIPTS_DIR: $(Build.SourcesDirectory)/scripts/<pipeline>
+              REPORT_DIR: $(Pipeline.Workspace)/<pipeline>-report
+              # string libre: por env: y sin '$' (el agente expande $(MACRO) tambien en env:)
+              EMAIL_TO: ${{ replace(parameters.notifyTo, '$', '') }}
+              BUILD_URL: "$(System.CollectionUri)$(System.TeamProject)/_build/results?buildId=$(Build.BuildId)"

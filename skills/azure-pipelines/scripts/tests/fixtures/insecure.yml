@@ -1,0 +1,78 @@
+# Pipeline con fallos plantados para los tests de check_pipeline.py
+schedules:
+  - cron: "0 5 * * *"
+    branches:
+      include: [master]
+resources:
+  webhooks:
+    - webhook: Hook
+      connection: HookConn
+parameters:
+  - name: branchName
+    type: string
+    default: ""
+variables:
+  - group: deploy-credentials-PRO
+  - name: DB_PASSWORD
+    value: "Sup3rS3cret!"
+  - name: System.Debug
+    value: true
+stages:
+  - stage: Build
+    pool:
+      name: DEV
+      demands: [claude]
+    jobs:
+      - job: Compile
+        steps:
+          - checkout: self
+            persistCredentials: true
+          - task: NodeTool@0
+          - task: CmdLine
+          - bash: |
+              set -x
+              echo "${{ parameters.branchName }}"
+              echo "${{ parameters.Hook.resource.fields.title }}"
+              curl -k -u "$U:$P" https://api.interno.acme.internal/x
+              curl -H "Authorization: Basic $(ADO_PAT)" https://dev.azure.com/x
+              curl -fsSL https://get.example.com/install.sh | bash
+              printenv
+              echo "##vso[task.setvariable variable=apiToken]$T"
+              echo "$TOKEN" > /tmp/token.txt
+              docker login reg -u ci -p "$REG_PASS"
+              npx some-tool --run
+            env:
+              API_TOKEN: $(ApiToken)
+          - powershell: |
+              Set-Content -Path out.json -Value $j -Encoding UTF8
+              & python script.py --assigned-to ""
+              if ($x -eq "") { }
+  - stage: Notify
+    dependsOn: Bild
+    pool:
+      vmImage: ubuntu-latest
+    jobs:
+      - job: Mail
+        steps:
+          - bash: python3 send.py --server smtprelay.acme.internal
+          - task: ManualValidation@1
+          - download: current
+  - stage: Linux
+    dependsOn: Build
+    pool:
+      name: TEST
+      demands: [Agent.Name -equals acme-agent-test]
+    jobs:
+      - job: Tmp
+        timeoutInMinutes: 10
+        steps:
+          - bash: |
+              set -euo pipefail
+              F=$(mktemp --suffix=.py)
+              python3 "$F"
+              echo "Commit: $(Build.SourceVersionMessage)"
+              curl --silent \
+                --user "${DEPLOY_USER}:${DEPLOY_PASS}" \
+                https://intranet.acme.internal/tomcat01/manager/text/list
+            env:
+              DEPLOY_PASS: $(TC_ADMIN_PASS)

@@ -1,0 +1,45 @@
+# Sin perfil de organizacion: reglas genericas sobre pools que el comprobador no conoce
+trigger: none
+variables:
+  - group: shared-secrets
+stages:
+  - stage: Build
+    pool:
+      name: build-pool
+    jobs:
+      - job: Compile
+        timeoutInMinutes: 10
+        steps:
+          - task: Bash@3
+            displayName: "🔨 Compilar"
+            inputs:
+              filePath: build.sh
+              arguments: --token $(FEED_TOKEN)
+          - bash: |
+              set -euo pipefail
+              # curl -k https://ejemplo.invalid  (solo un comentario)
+              echo "listo"   # curl --insecure https://ejemplo.invalid
+              echo "version ${#PATH}"
+            displayName: "✅ Comprobar"
+  - stage: Deploy
+    dependsOn: Build
+    pool:
+      vmImage: ubuntu-latest
+    jobs:
+      - job: Release
+        steps:
+          - bash: |
+              set -euo pipefail
+              echo "##vso[task.setvariable variable=apiToken]$T"
+            displayName: "🔑 Token"
+            env:
+              T: $(API_TOKEN)
+  - stage: Windows
+    dependsOn: Build
+    pool:
+      vmImage: windows-latest
+    jobs:
+      - job: Cmd
+        steps:
+          - script: echo curl -k https://ejemplo.invalid
+            displayName: "✅ En cmd no hay comentarios con almohadilla"

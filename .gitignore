@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Skill empaquetada y espacios de trabajo de skill-creator
+*.zip
+*.skill
+*-workspace/
+
+# Salida del preview del servidor (YAML expandido)
+expandido.yml
+expanded.yml
+
+# Editores y sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Claude Code (personal)
+.claude/settings.local.json
