@@ -6,7 +6,7 @@ access tokens, logging commands, auditing, PATs). Donde Learn no lo dice se marc
 **NO CONFIRMADO** o "criterio propio"; ⚠️ = gotcha. `L:` abrevia
 `https://learn.microsoft.com/azure/devops/pipelines` (`/security/<pagina>`, `/process/...`).
 
-**[OBSERVADO]** = comprobado en ejecuciones reales el 27/11/2026 (59 runs en Azure DevOps
+**[OBSERVADO]** = comprobado en ejecuciones reales el 27/11/2026 (70 runs en Azure DevOps
 Services, agente de Microsoft y un agente propio Linux; el detalle esta en
 `docs/resultados-empiricos-2026-11-27.md` del repositorio de la skill). Una observacion es de
 ese dia, esa organizacion y esa version del agente: confirma o desmiente una afirmacion, no
@@ -71,7 +71,7 @@ directorio temporal del job, y todo lo publicado tratado como publico para el pr
 - **Pipeline permissions** evitan "copiar" un recurso protegido a otro pipeline: autorizar explícitamente solo los pipelines de confianza. ⚠️ No activar **Open access** (todos los pipelines del proyecto); requiere rol Project Administrator. L: `/security/resources#permissions`
 - El rol **User** de un recurso permite gestionar approvals y checks → darlo solo a quien lo necesite.
 - Primera ejecución que usa un recurso no autorizado → la run queda esperando y aparece el botón **Permit** (aplica también a repos con "Protect access to repositories"). L: `/security/secure-access-to-repos`
-  - **[OBSERVADO]** Con un variable group y con un agent pool: la run no ejecuta nada y su timeline queda en un registro `Checkpoint.Authorization`; al autorizar el pipeline en el recurso (UI o API de pipeline permissions), la run que esperaba continúa sola, sin relanzarla.
+  - **[OBSERVADO]** Con un variable group y con un agent pool: la run no ejecuta nada y su timeline queda en un registro `Checkpoint.Authorization`; al autorizar el pipeline en el recurso (en la prueba, por la API de pipeline permissions), la run que esperaba continuó sola. Lo mismo con un environment recién creado por el YAML.
 - Añadir un repositorio a un pipeline requiere autorización de un usuario con **Contribute** en ese repo. L: `/security/resources#repository-resources`
 - Checks disponibles (L: `/process/approvals`), en este orden de evaluación:
   1. Estáticos: Branch control, Required template, Evaluate artifact
@@ -81,9 +81,9 @@ directorio temporal del job, y todo lo publicado tratado como publico para el pr
   5. Exclusive lock
 - ⚠️ Los checks NO están en el YAML: los gestiona el dueño del recurso en la UI; un autor del YAML no puede saltárselos. ⚠️ "Service connections cannot be specified by variable" (para que el check se evalúe antes del stage, el recurso debe conocerse al compilar). L: `/process/approvals`
 - **Branch control**: lista de ramas permitidas en formato completo `refs/heads/<rama>`; opcionalmente exigir que la rama esté protegida (≥1 política). Se valida para todos los recursos enlazados de la run. L: `/process/approvals#branch-control`
-  - **[OBSERVADO]** Rama no permitida → el stage que usa el recurso queda **failed** (no skipped) con «Branch protection check failed», sin ejecutar ningún step; los stages que dependen de él se omiten.
+  - **[OBSERVADO]** Rama no permitida → el stage que usa el recurso queda **failed** (no skipped) con «Branch protection check failed»; los stages que dependen de él se omiten. (Los checks se evalúan antes de empezar el stage: no llega a ejecutarse ningún step, según Learn.)
   - **[OBSERVADO]** El mensaje es el mismo si lo que falla es «exigir rama protegida»: con esa opción, el check falla **también desde la rama permitida** si esa rama no tiene ninguna política, y pasa en cuanto tiene una (bastó una de revisores mínimos). El texto del error no distingue los dos motivos.
-  - **[OBSERVADO]** Se evalúa en **cada stage que tiene el recurso a su alcance**, no solo en el que lo usa: con el variable group en la raíz del YAML falla ya el primer stage (el que compila); con el grupo declarado solo en el stage de despliegue, los demás stages terminan bien en cualquier rama y solo falla ese.
+  - **[OBSERVADO]** Actúa en el **primer stage que tiene el recurso a su alcance**, no en el que de verdad lo usa: con el variable group en la raíz del YAML falla ya el primer stage (el que compila) y el de despliegue se omite; con el grupo declarado solo en el stage de despliegue, el de compilación termina bien en cualquier rama y solo falla ese.
 - Bypass de check (hotfix): solo administradores del recurso y solo para Approvals, Business hours, Invoke Azure Function e Invoke REST API; Branch control y Required template no se saltan, solo se deshabilitan y rehabilitan. Queda registrado quién lo hizo. L: `/process/approvals#bypass-a-check`
 
 ### Templates `extends` + check "Required template"
@@ -179,14 +179,14 @@ directorio temporal del job, y todo lo publicado tratado como publico para el pr
   ```
 - Declararlo en stage/job no es una recomendación textual de Learn, pero su efecto está comprobado. **[OBSERVADO]**:
   - Con el grupo solo en `Deploy`, un `$(DEPLOY_PASSWORD)` en un step de `Build` **no se sustituye**: bash lo toma por una sustitución de comando, el log muestra `DEPLOY_PASSWORD: command not found` y el step **termina en verde** (el secreto no llega, pero tampoco hay error: ver `yaml-syntax.md` §2.1).
-  - Con el grupo en la raíz, un check Branch control sobre él hace fallar **todos** los stages en una rama no permitida (nadie compila fuera de `main`); con el grupo en el stage, solo ese.
-  - Por la misma razón, una macro `$(SECRETO)` colada en un parámetro libre (§5) solo se expande en los jobs que cargan el grupo.
+  - Con el grupo en la raíz, un check Branch control sobre él hace fallar ya el **primer** stage en una rama no permitida y los demás se omiten (nadie compila fuera de `main`); con el grupo en el stage, solo falla ese.
+  - Una macro `$(SECRETO)` colada en un parámetro libre (§5) solo se expande en los jobs que cargan el grupo: en un job sin el grupo, el parámetro llegó por `env:` como el texto literal `$(DEPLOY_PASSWORD)` (18 caracteres).
 - ⚠️ Una condición en YAML NO es un control de seguridad: quien edita el YAML en su rama puede quitarla. El control real es el **check Branch control** sobre el variable group (ver abajo).
 
 **Approvals & checks en variable groups**
 - "Checks can be configured on environments, service connections, repositories, variable groups, secure files, and agent pools": Approvals, Branch control, Business hours, Required template, Invoke REST/Function, Exclusive lock. L: https://learn.microsoft.com/azure/devops/pipelines/process/approvals
 - Por qué Branch control importa: la autorización es por **pipeline**, no por rama. Quien puede crear una rama puede modificar el YAML en ella y lanzar la run; si el pipeline está autorizado, la run obtiene los secretos. L: `/security/misc#user-branches` (Create Branch permite introducir código sin Contribute; el YAML de la rama es el que se ejecuta) + cita de variable-groups. Mitigación: Branch control (`refs/heads/main`, exigir rama protegida) en variable groups, service connections, secure files, environments y pools sensibles; Required template para forzar la estructura.
-- El check bloquea el stage que **consume** el recurso, y «consumir» es tenerlo a su alcance: un grupo de la raíz lo consumen todos los stages (**[OBSERVADO]**, §2). ⚠️ Solo protege las variables **secretas** (cita de variable-groups).
+- El check bloquea el stage que **consume** el recurso, y «consumir» es tenerlo a su alcance: un grupo de la raíz lo consume ya el primer stage (**[OBSERVADO]**, §2). ⚠️ Solo protege las variables **secretas** (cita de variable-groups).
 
 **Roles de Library (variable groups y secure files)**
 L: https://learn.microsoft.com/azure/devops/pipelines/library/
@@ -381,10 +381,11 @@ tras la expansion de plantillas un `X: ${{ parameters.x }}` con valor `$(SECRETO
 indistinguible de eso. El script recibe el secreto en `$X`, y si lo lleva a un artifact, un
 email, una tarjeta o un JSON, sale sin enmascarar (el enmascarado solo cubre el log). Un
 token alfanumerico pasa ademas cualquier validacion de "nombre" o "identificador".
-**[OBSERVADO]**: un parametro libre con valor `$(Build.BuildId)` llego a tres steps por `env:`
-convertido en el numero de build, y paso una validacion `^[A-Za-z0-9._/][A-Za-z0-9._/-]*$`;
-con valor `$(DEPLOY_PASSWORD)`, en un job con el grupo cargado, el script recibio el secreto
-(longitud 20) en su variable de entorno.
+**[OBSERVADO]**: con un parametro libre de valor `$(Build.BuildId)`, los tres steps de la
+prueba (uno con `${{ }}` pegado en el script y dos por `env:`) recibieron el numero de build,
+y el step que validaba la forma (`^[A-Za-z0-9._/][A-Za-z0-9._/-]*$`) lo acepto; con valor
+`$(DEPLOY_PASSWORD)`, en un job con el grupo cargado, el script recibio el secreto (longitud
+20) en su variable de entorno.
 L: https://learn.microsoft.com/azure/devops/pipelines/process/variables#understand-variable-syntax
 ("Runtime happens after template expansion"; las macros se procesan antes de cada tarea)
 y `#recursive-expansion`. Defensas, de mas a menos fuerte:
@@ -421,7 +422,7 @@ siguientes. Defensas, de mas a menos fuerte:
     settableVariables: none   # y tampoco variables
 ```
 
-- Neutralizar antes de imprimir: `printf '%s\n' "${MSG//##vso[/# #vso[}"`, o no imprimirlo.
+- Neutralizar antes de imprimir: `printf '%s\n' "$MSG" | sed 's/##[vV][sS][oO]\[/# #vso[/g'`, o no imprimirlo. **[OBSERVADO]**: el agente solo interpreta la forma en minúsculas; `##VSO[task.setvariable …]` y `##Vso[Task.SetVariable …]` se imprimieron tal cual y no fijaron ninguna variable. Neutralizar sin distinguir mayúsculas no hace daño y no depende de ese detalle.
 - `restricted` impide tambien `task.addattachment`: si el step lo necesita, separar el
   adjunto en un step sin secretos. Learn marca el step target como *public preview*. L: `/security/templates`, `yaml-schema/target`.
 
@@ -464,20 +465,23 @@ siguientes. Defensas, de mas a menos fuerte:
   ```
 - **Inyección por macro `$(var)`**: se sustituye antes de que el shell vea el script (L: `/scripts/cross-platform-scripting#environment-variables`); un valor con `&`, `;`, `$( )`, comillas… se ejecuta como código (ejemplo `Debug & deltree /y c:` en `/security/inputs#variables`). Aplica a variables de grupo, de cola, de salida de otros steps (`isOutput`) y a cualquier dato controlable por un usuario (nombres de rama, mensajes de commit, títulos de PR si se interpolan: inferencia, Learn no los enumera).
   - ⚠️ Con un secreto, `$(Secret)` dentro del script lo inserta en el texto del script y, si es argumento, en la línea de comandos → usar `env:`.
-  - El script inline se escribe en un fichero temporal: no está en Learn, pero sí en el código de la tarea (`BashV3/bash.ts`: escribe el contenido en `Agent.TempDirectory` y ejecuta `bash <fichero>`, sin opciones). **[OBSERVADO]**: `grep` del secreto en `$AGENT_TEMPDIRECTORY/*.sh` encontró un fichero (`…/_temp/<uuid>.sh`) con la contraseña ya sustituida. Con el secreto por `env:`, ese fichero solo contiene `$VARIABLE`.
+  - El script inline se escribe en un fichero temporal: no está en Learn, pero sí en el código de la tarea (`BashV3/bash.ts`: escribe el contenido en `Agent.TempDirectory` y ejecuta `bash <fichero>`, sin opciones). **[OBSERVADO]**: `grep` del secreto en `$AGENT_TEMPDIRECTORY/*.sh` encontró un fichero (`…/_temp/<uuid>.sh`) con la contraseña ya sustituida. Con el secreto por `env:`, ningún script temporal lo contiene (`grep` del secreto: 0 ficheros de 4).
   - **[OBSERVADO]** Un secreto usado solo como macro en el script **no** está en el entorno del proceso: el log muestra `--password ***` y `"$DEPLOY_PASSWORD"` está vacía. Para que llegue como variable de entorno hay que mapearlo en `env:`.
 - **Inyección por `${{ }}`**: expansión en compilación; el valor queda literal en el YAML final (visible en "Download full YAML") y, dentro de `script:`, es código. Parámetros "might be exposed in pipeline logs or outputs… validate and restrict allowed parameter values". L: `/process/runtime-parameters#parameter-security-best-practices`, `/process/variables#what-syntax-should-i-use`
   - Mitigación: `values:` cerrados, tipos `boolean`/`number`, y pasar al script vía `env:`.
 - **Enable shell tasks arguments validation** (org/proyecto): valida el input `arguments` de PowerShell, BatchScript, Bash, Ssh, AzureFileCopy, WindowsMachineFileCopy, PowerShellOnTargetMachines, SqlAzureDacpacDeployment, SqlDacpacDeploymentOnMachineGroup, AzureCLI, AzurePowerShell, ServiceFabricPowerShell (`;`, comillas, paréntesis…). ⚠️ No cubre el cuerpo inline (`script:`/`inlineScript:`). L: `/security/inputs#enable-shell-tasks-arguments-validation`
 - **Valores derivados**: `##vso[task.setsecret]valor` registra un valor transformado (base64, token obtenido en runtime) como secreto **desde ese momento** ("Previous occurrences of the secret value won't be masked"). `##vso[task.setvariable variable=x;issecret=true]valor` crea una variable secreta en runtime; es "the least secure way to work with secret variables" y Learn lo reserva para depurar: úsalo solo si el valor tiene que llegar a otro step y regístralo antes con `setsecret`. L: `/scripts/logging-commands#setsecret-register-a-value-as-a-secret`, `/process/set-secret-variables`
   ```bash
-  TOKEN=$(curl -sf -H "Authorization: Bearer $SYSTEM_ACCESSTOKEN" "$URL" | jq -r .token)
+  umask 077
+  hdr="$(mktemp -p "$AGENT_TEMPDIRECTORY")"; trap 'rm -f "$hdr"' EXIT
+  printf 'Authorization: Bearer %s\n' "$SYSTEM_ACCESSTOKEN" > "$hdr"   # cabecera por fichero, no en argv
+  TOKEN=$(curl -sf -H @"$hdr" "$URL" | jq -r .token)
   echo "##vso[task.setsecret]$TOKEN"                        # registrar antes de cualquier salida
   echo "##vso[task.setvariable variable=apiToken;issecret=true]$TOKEN"   # solo si otro step lo necesita
   ```
 - **`set -x` y secretos**:
   - Documentado: `set -x` hace que bash trace también el `echo "##vso[...]"`, el agente lo ve dos veces y el valor acaba con `'` añadido; solución `set +x` antes del comando. L: https://learn.microsoft.com/azure/devops/pipelines/troubleshooting/troubleshooting#variables-having--single-quote-appended
-  - Consecuencia (inferencia): con `set -x` bash imprime cada comando con las variables **expandidas** → el secreto sale en el log y solo se enmascara si la coincidencia es exacta (no si va concatenado, en base64, URL-encoded…). Evitar `set -x` en steps con secretos o envolver con `set +x`. Equivalente en PowerShell (`Set-PSDebug -Trace`): NO CONFIRMADO en Learn.
+  - Consecuencia (inferencia): con `set -x` bash imprime cada comando con las variables **expandidas** → el secreto sale en el log y solo se enmascara si la coincidencia es exacta o una de las pocas codificaciones que el agente reconoce (§7); no si va mezclado con otro texto y codificado, como en una cabecera Basic. Evitar `set -x` en steps con secretos o envolver con `set +x`. Equivalente en PowerShell (`Set-PSDebug -Trace`): NO CONFIRMADO en Learn.
 - ⚠️ No depender de `PATH` para binarios críticos (rutas completas). L: `/security/misc#rely-on-path`
 
 
@@ -491,7 +495,21 @@ siguientes. Defensas, de mas a menos fuerte:
 - ⚠️ "We never mask substrings of secrets" (`abc123` secreto → `abc` visible).
 - ⚠️ Estructurados: "If, for example, `{ "foo": "bar" }` is set as a secret, `bar` isn't masked". "Avoid using structured data formats like JSON, XML, or YAML to encapsulate secret values, including control characters such as carriage return `\r` and line feed `\n`… create individual secrets for each sensitive value." L: `/security/secrets#dont-use-structured-data-as-secrets`
 - ⚠️ Multilínea: la doc solo dice que no se incluyan `\r`/`\n` en secretos ni estructuras; cómo se enmascara exactamente un secreto multilínea: NO CONFIRMADO. Recomendación propia coherente con la doc: claves PEM, ficheros de credenciales JSON, etc. como **secure file**, no como variable secreta.
-- ⚠️ Transformados (base64, URL-encode, JSON-escape, hex, recortes): la doc ofrece `task.setsecret` precisamente porque los valores "transformed (for example, base64 encoded) or derived" no se reconocen ⇒ no se enmascaran salvo registro explícito. Cabecera `Authorization: Basic` = base64 de `usuario:secreto` → no se enmascara. **[OBSERVADO]**: `echo "$SECRETO"` sale como `***`; el base64 de `usuario:secreto` y los cuatro primeros caracteres (`${SECRETO:0:4}`) salen **en claro**; el mismo base64, después de `##vso[task.setsecret]`, sale como `***`. No se probaron las variantes URL-encoded ni JSON-escaped: trátalas como no enmascaradas y regístralas igual. `curl -v`, `wget -d`, `--trace`, `GIT_CURL_VERBOSE`, `GIT_TRACE` imprimen cabeceras de petición: ⚠️ no usarlos con credenciales (consejo propio; Learn no menciona curl).
+- ⚠️ Transformados (base64, URL-encode, JSON-escape, hex, recortes): la doc ofrece `task.setsecret` precisamente porque los valores "transformed (for example, base64 encoded) or derived" no se reconocen ⇒ no se enmascaran salvo registro explícito. Cabecera `Authorization: Basic` = base64 de `usuario:secreto` → no se enmascara. **[OBSERVADO]**: `echo "$SECRETO"` sale como `***`; el base64 de `usuario:secreto` y los cuatro primeros caracteres (`${SECRETO:0:4}`) salen **en claro**; el mismo base64, después de `##vso[task.setsecret]`, sale como `***`. Variantes del valor exacto, **[OBSERVADO]** con dos secretos ficticios (uno con espacio, `@`, `"`, `/`, `&` y `+`):
+
+  | Lo que se imprime | En el log |
+  |---|---|
+  | El valor exacto, solo o dentro de un texto mayor (`xx<secreto>yy`) | `***` |
+  | Su base64 (del secreto solo) | `***` |
+  | Su URL-encode con `%20` (`urllib.parse.quote`) | `***` |
+  | Su JSON escapado, con o sin comillas | `***` |
+  | El base64 de `usuario:<secreto>` (cabecera Basic) | **en claro** |
+  | Un trozo (`${S:0:4}`) | **en claro** |
+  | URL-encode con `+` por espacio (`quote_plus`) | **en claro** |
+  | HTML/XML escapado, y `printf '%q'` | **en claro** |
+  | Hexadecimal, invertido, en mayúsculas, con un espacio entre caracteres | **en claro** |
+
+  El agente registra, además del valor, unas pocas codificaciones directas. No está documentado cuáles y no cubre nada que mezcle el secreto con otro texto antes de codificar: registra siempre el derivado con `task.setsecret`. `curl -v`, `wget -d`, `--trace`, `GIT_CURL_VERBOSE`, `GIT_TRACE` imprimen cabeceras de petición: ⚠️ no usarlos con credenciales (consejo propio; Learn no menciona curl).
 - ⚠️ Secretos cortos: todas las apariciones se enmascaran y eso puede delatarlos (`Jan 3, 202***`). Knob `AZP_IGNORE_SECRETS_SHORTER_THAN` (hasta 4) para no enmascarar secretos muy cortos. Mejor: no tener secretos cortos. L: sprint-215-update
 - Se pueden ver enmascarados valores que no son secretos ("you may see additional variables and data masked"). L: `/process/set-secret-variables`
 - ⚠️ Ficheros que escriba el script (artifacts, adjuntos `addattachment`/`uploadsummary`/`uploadfile`, `build.uploadlog`, resultados de tests, informes de cobertura): que NO pasen por el enmascarado no está dicho explícitamente en Learn (NO CONFIRMADO), pero la doc pide "Avoid… logging them to files" y el tutorial de Key Vault muestra un secreto legible en un artifact (`secret.txt`). Tratar todo fichero publicado como legible por cualquiera con *View builds*.
@@ -519,10 +537,10 @@ El detalle con fuentes esta en `self-hosted-agents.md` §11. Lo esencial:
 | `$(Agent.TempDirectory)` (`_work/_temp`) | No: se vacia al acabar el job (**[OBSERVADO]**: el pipeline siguiente no encuentra lo que dejo el anterior) | Unico sitio para ficheros con secretos |
 | `_work/<n>/s` y `b` | Si (**[OBSERVADO]**: el mismo pipeline lo reencuentra en su siguiente run, y **otro pipeline puede leer la carpeta de trabajo ajena**) | `workspace: clean: all` si el job deja secretos o generados sensibles |
 | `.git/config` del checkout | Si (cambios locales de `git config`) | `persistCredentials` solo si hace falta; nunca `git config` con tokens |
-| HOME del usuario del agente (`.gitconfig`, `.git-credentials`, `.netrc`, `.npmrc`, `.docker/`, `.azure/`, `.m2/settings.xml`, `.kube/`) | Si, para todos los pipelines del agente (**[OBSERVADO]** con un fichero de marca, y con un `docker login` real que dejo la credencial en `~/.docker/config.json`) | Prohibido escribir credenciales; config por job en `_temp` (`DOCKER_CONFIG`, etc.) |
+| HOME del usuario del agente (`.gitconfig`, `.git-credentials`, `.netrc`, `.npmrc`, `.docker/`, `.azure/`, `.m2/settings.xml`, `.kube/`) | Si, para todos los pipelines del agente (**[OBSERVADO]** en un agente propio con un fichero de marca. El `docker login` real se probo en un agente de Microsoft: la credencial quedo en `~/.docker/config.json` y seguia alli en el step siguiente; entre pipelines de un agente propio no se probo con Docker) | Prohibido escribir credenciales; config por job en `_temp` (`DOCKER_CONFIG`, etc.) |
 | `~/.m2/repository`, cachés npm/pnpm | Si, compartidas | Un `mvn install` de SNAPSHOT contamina a otros pipelines: `verify` salvo necesidad |
 | `_work/_tool` | Si | Solo tool installers con version fijada |
-| `/tmp`, `/var/tmp` | Si (**[OBSERVADO]**: un fichero de un pipeline seguia alli para otro pipeline distinto), y legible por otros usuarios con umask 022 | No usar |
+| `/tmp`, `/var/tmp` | Si (**[OBSERVADO]** en `/tmp`: un fichero de un pipeline seguia alli para otro pipeline distinto), y legible por otros usuarios con umask 022 | No usar |
 | Procesos en segundo plano | **[OBSERVADO]** un `nohup … &` ya no existía al empezar el job siguiente: el agente lo terminó (un agente Linux como servicio; no probado con `setsid`, daemons ni `docker run -d`) | Matarlos igualmente en un step `condition: always()`: no está documentado y un contenedor no es hijo del job |
 | `.env` del agente | Si; cada variable de entorno es una capability visible en la UI (se excluyen con `VSO_AGENT_IGNORE`) y llega a todos los jobs | Nunca secretos |
 | `_diag` | Si; trazas HTTP pueden llevar secretos | Permisos 700, no adjuntar a tickets |
@@ -625,10 +643,13 @@ lee. Esos pools no deben recibir credenciales de produccion.
 - Binarios descargados: a fichero, SHA-256 comprobado contra un valor versionado en el repo,
   y despues ejecutar. Nunca `curl | bash` ni `iex (iwr ...)`.
 - Tareas con version mayor fijada (`Task@N`). Las retiradas el 24/11/2026 dejan de funcionar
-  el 15/03/2027 (lista en `operations.md` §8.5). **[OBSERVADO]** tres dias despues de la
-  retirada siguen ejecutandose en verde, solo con avisos: nada obliga a migrar hasta que fallen.
-- Imagen del agente de Microsoft con version (`vmImage: ubuntu-24.04`), no `*-latest` ni un
-  job sin `pool` [POOL002]. **[OBSERVADO]**: un job sin `pool` y otro con `ubuntu-latest`
+  el 15/03/2027 (lista en `operations.md` §8.5). Learn anuncia para las retiradas un error de
+  retirada que no hace fallar el run. **[OBSERVADO]** tres dias despues de la retirada, cuatro
+  de ellas seguian ejecutandose en verde y solo con avisos: nada obliga a migrar hasta que fallen.
+- Imagen del agente de Microsoft con la version del sistema (`vmImage: ubuntu-24.04`), no
+  `*-latest` ni un job sin `pool` [POOL002]. Eso fija el sistema, no el contenido: la imagen se
+  regenera cada semana con otras versiones de las herramientas ("Images are typically updated
+  weekly", `/agents/hosted`), asi que las herramientas se fijan aparte. **[OBSERVADO]**: un job sin `pool` y otro con `ubuntu-latest`
   corrieron en Ubuntu 26 (`ImageOS=ubuntu26`) el mismo dia en que la tabla de Learn asociaba
   `ubuntu-latest` a Ubuntu 24.04; con `ubuntu-24.04`, en `ubuntu24`.
 - Rutas absolutas para binarios criticos en jobs con secretos: el PATH lo puede haber
@@ -679,7 +700,7 @@ defensa en profundidad; **BAJO** = higiene. Entre corchetes, la regla de
 |---|---|---|
 | 22 | Variable groups con secretos sin "Open access", autorizados pipeline a pipeline | Library > grupo > Pipeline permissions |
 | 23 | Check **Branch control** (`refs/heads/main`, rama protegida; con esa opcion `main` necesita al menos una politica o el check falla tambien desde `main`) en grupos, service connections, secure files, environments, pools y repositorios (p. ej. el de templates) con acceso a produccion | Recurso > Approvals and checks |
-| 24 | Environment de produccion con Approvals (no basta ManualValidation, que la quita quien edita el YAML) y Exclusive lock si varios pipelines despliegan en el (el `lockBehavior` del YAML solo ordena los runs de un mismo pipeline; escribe `lockBehavior` siempre, porque el check sin el se comporta como `runLatest`). El environment creado antes y a mano: nombrarlo en el YAML lo crea sin checks | Environments > (entorno) > Approvals and checks |
+| 24 | Environment de produccion con Approvals (no basta ManualValidation, que la quita quien edita el YAML) y Exclusive lock si varios pipelines despliegan en el (el `lockBehavior` del YAML solo ordena los runs de un mismo pipeline; escribe `lockBehavior` siempre, porque el check sin el se comporta como `runLatest`). El environment creado antes y a mano: nombrarlo en el YAML lo crea sin checks (el run espera solo a que se autorice el pipeline) | Environments > (entorno) > Approvals and checks |
 | 25 | Job authorization scope limitado al proyecto y "Protect access to repositories" activo | Organization/Project settings > Pipelines > Settings |
 | 26 | "Limit variables that can be set at queue time" y "Enable shell tasks arguments validation" activos; Classic deshabilitado; "Disable implied YAML CI trigger" activo o `trigger:` explicito en todos los YAML | idem |
 | 27 | Cuenta `{Proyecto} Build Service` sin permisos de mas (Contribute/Create branch solo donde se hace push) | Project settings > Repositories > Security |

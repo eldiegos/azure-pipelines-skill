@@ -654,7 +654,9 @@ PS_OPERATORS = {
 # https://learn.microsoft.com/azure/devops/pipelines/tasks/task-retirement
 # Observado el 27/11/2026: CmdLine@1, CopyFiles@1, CacheBeta@0 y ArchiveFiles@1 siguen
 # ejecutandose y terminan en verde, con avisos (warning) en el log; ningun error de retirada.
-DEPRECATED_ONLY = {"nodetool@0", "publishcodecoverageresults@1"}   # obsoletas, fuera de la lista de retirada
+# Versiones antiguas que NO figuran en la lista de retirada del 24/11/2026
+DEPRECATED_ONLY = {"nodetool@0", "publishcodecoverageresults@1", "azurecli@1", "cachebeta@1",
+                   "downloadpipelineartifact@1"}
 DEPRECATED_TASKS = {
     "nodetool@0": "UseNode@1",
     "publishcodecoverageresults@1": "PublishCodeCoverageResults@2 (necesita .NET en el agente)",
@@ -664,11 +666,11 @@ DEPRECATED_TASKS = {
     "copyfiles@1": "CopyFiles@2", "archivefiles@1": "ArchiveFiles@2",
     "downloadpipelineartifact@0": "DownloadPipelineArtifact@2",
     "downloadpipelineartifact@1": "DownloadPipelineArtifact@2",
-    "invokerestapi@0": "InvokeRESTAPI@1", "azurecli@0": "AzureCLI@2", "azurecli@1": "AzureCLI@2",
+    "invokerestapi@0": "InvokeRESTAPI@1", "azurecli@0": "AzureCLI@3", "azurecli@1": "AzureCLI@3",
     "azurepowershell@1": "AzurePowerShell@5", "dotnetcorecli@0": "DotNetCoreCLI@2",
     "dotnetcorecli@1": "DotNetCoreCLI@2", "dotnetcoreinstaller@0": "UseDotNet@2",
     "dotnetcoreinstaller@1": "UseDotNet@2", "gradle@1": "Gradle@4", "nuget@0": "NuGetCommand@2",
-    "nugetinstaller@0": "NuGetCommand@2", "githubrelease@0": "GitHubRelease@1",
+    "nugetinstaller@0": "NuGetToolInstaller@1 y NuGetCommand@2", "githubrelease@0": "GitHubRelease@1",
     "publishsymbols@1": "PublishSymbols@2",
 }
 
@@ -687,7 +689,18 @@ ARGV_SECRET = re.compile(
 # Una condition sin ninguna de estas ya no comprueba como acabo lo anterior
 STATUS_FN = re.compile(r"\b(succeeded|failed|always|canceled|succeededOrFailed)\s*\(|\.result\b", re.I)
 SETVAR = re.compile(r"##vso\[task\.setvariable\s+[^\]]*?variable=([A-Za-z_][\w.]*)", re.I)
-DEPLOY_NAME = re.compile(r"deploy|despl|release|prod|(?<![a-z])pro(?![a-z])", re.I)
+DEPLOY_WORDS = {"DEPLOY", "DEPLOYMENT", "DESPLIEGUE", "DESPLEGAR", "RELEASE", "PROD", "PRO",
+                "PRODUCCION", "PRODUCTION"}
+# Funciones cuyo resultado no es el texto del parametro: un valor de env: asi no lleva macro
+BOOL_FN = re.compile(r"^\s*(eq|ne|in|notIn|contains|containsValue|startsWith|endsWith|and|or|not|xor|"
+                     r"gt|ge|lt|le|length)\s*\(", re.I)
+# $(date) en bash es el comando, aunque otro job fije una variable con ese nombre
+SHELL_COMMANDS = {"date", "pwd", "whoami", "hostname", "id", "uname", "basename", "dirname", "cat",
+                  "echo", "git", "ls", "mktemp", "nproc", "which", "printf", "jq", "curl", "az"}
+
+
+def is_deploy_name(name: str) -> bool:
+    return bool(DEPLOY_WORDS & set(name_parts(name)))
 ERREXIT = re.compile(r"\bset\s+-[a-zA-Z]*e[a-zA-Z]*\b|\bset\s+-o\s+errexit\b")
 TPL_EXPR = re.compile(r"\$\{\{(.*?)\}\}")
 
@@ -718,8 +731,10 @@ def unsanitized_free_params(value: str, free: set[str]) -> list[str]:
     out = []
     for pm in TPL_EXPR.finditer(value):
         expr = pm.group(1)
+        if BOOL_FN.match(expr):
+            continue
         for n in re.findall(r"parameters\.([A-Za-z0-9_]+)", expr):
-            limpio = re.search(r"replace\(\s*parameters\.%s[^,]*,\s*'\$'\s*,\s*''\s*\)" % re.escape(n), expr)
+            limpio = re.search(r"replace\(.*parameters\.%s\b.*,\s*'\$'\s*,\s*''\s*\)" % re.escape(n), expr)
             if n in free and not limpio and n not in out:
                 out.append(n)
     return out
@@ -900,9 +915,9 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
         else:
             add(root_groups[0][1], "info", "SEC013",
                 f"Variable group(s) a nivel de pipeline ({gnames}) en un pipeline con {len(stages)} stages: sus "
-                "variables estan disponibles en todos, y un check Branch control sobre el grupo se evalua en "
-                "cada stage (en una rama no permitida falla tambien el que solo compila). Si no lo usan todos, "
-                "declaralo en el stage o job que lo usa.")
+                "variables estan disponibles en todos, y un check sobre el grupo actua ya en el primero (con "
+                "Branch control, en una rama no permitida falla el stage que solo compila y los demas se "
+                "omiten). Si no lo usan todos, declaralo en el stage o job que lo usa.")
     for rule in (profile or {}).get("gruposPorEntorno") or []:
         for j in jobs:
             env = pool_env(pool_info(j.pool), profile)
@@ -977,12 +992,13 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
             if not sname or "lockBehavior" in st:
                 continue
             deploys = any(j.kind == "deployment" and j.stage_node is st for j in jobs)
-            if deploys or DEPLOY_NAME.search(str(sname)):
+            if deploys or is_deploy_name(str(sname)):
                 add(line_of(st), "info", "LOCK001",
                     f"El stage '{sname}' parece un despliegue y no tiene 'lockBehavior': dos runs del mismo "
                     "pipeline entran a la vez. 'lockBehavior: sequential' los pone en cola por orden de "
-                    "llegada; 'runLatest' cancela los que esperan (solo de la misma rama). Entre pipelines "
-                    "distintos hace falta ademas el check Exclusive lock en el environment.")
+                    "llegada; 'runLatest' cancela los que esperan y han sido superados por un run posterior "
+                    "de la misma rama. Entre pipelines distintos hace falta ademas el check Exclusive lock "
+                    "en un recurso comun (lo habitual, el environment).")
 
     # ---- Macro de una variable que solo fija otro job con setvariable ----
     real_jobs = [j for j in jobs if j.kind != "template"]
@@ -1017,7 +1033,7 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
         def macro_use(ln, texto, j=j, foreign=foreign, seen=seen):
             for mm in MACRO.finditer(texto):
                 n = mm.group(1).lower()
-                if n in foreign and n not in seen:
+                if n in foreign and n not in seen and n not in SHELL_COMMANDS:
                     seen.add(n)
                     add(ln, "warning", "OUT002",
                         f"'$({mm.group(1)})' se usa en el job '{j.name}', pero esa variable solo la fija "
@@ -1055,17 +1071,25 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
                 "tarda de verdad + margen, para que un cuelgue no retenga el agente.")
         if j.pool is None and not template:
             envn = j.node.get("environment")
-            vm = isinstance(envn, dict) and str(envn.get("resourceType", "")).lower() == "virtualmachine"
-            if not vm:                       # con recursos VM los steps corren en la VM, sin pool
+            vm = (isinstance(envn, dict) and (envn.get("resourceType") or envn.get("resourceName"))) or \
+                (isinstance(envn, str) and "." in envn and "$" not in envn)
+            if not vm:                       # con un recurso VM los steps corren en la VM, sin pool
                 no_pool.append(j)
         img = info["image"] or ""
         pline = line_of(j.pool, jline)
+        if info["kind"] == "hosted" and not img and pline not in latest_seen:
+            latest_seen.add(pline)
+            add(pline, "info", "POOL002",
+                "Pool de Microsoft sin 'vmImage': se usa la imagen por defecto ('ubuntu-latest' segun "
+                "Learn), una etiqueta que cambia de sistema sin tocar tu YAML. Fija el sistema "
+                "(ubuntu-24.04, windows-2025...).")
         if info["kind"] == "hosted" and img.lower().endswith("-latest") and pline not in latest_seen:
             latest_seen.add(pline)
             add(pline, "info", "POOL002",
-                f"vmImage '{img}' es una etiqueta movil: Microsoft la cambia de imagen sin tocar tu YAML "
-                "(el 27/11/2026 'ubuntu-latest' ya era Ubuntu 26 mientras la tabla de Learn decia 24.04). "
-                "Fija la imagen con version (ubuntu-24.04, windows-2025...) y decide tu cuando saltar.")
+                f"vmImage '{img}' es una etiqueta movil: Microsoft la pasa a la version siguiente del "
+                "sistema de forma gradual y sin tocar tu YAML (el 27/11/2026 'ubuntu-latest' ya era Ubuntu 26 "
+                "mientras la tabla de Learn decia 24.04). Fija el sistema (ubuntu-24.04, windows-2025...) y "
+                "decide tu cuando saltar; las herramientas preinstaladas cambian igualmente: fijalas aparte.")
         if pp and pp.get("exigeDemandDeAgente") and pp.get("agente") and not info["agent"]:
             add(line_of(j.pool, jline), "warning", "POOL001",
                 f"Pool {info['name']} sin demand 'Agent.Name -equals {pp['agente']}': puede caer en otro "
@@ -1099,12 +1123,14 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
                 elif tl in DEPRECATED_TASKS:
                     if tl in DEPRECATED_ONLY:
                         add(sline, "warning", "TASK002",
-                            f"'{task}' esta obsoleta: usa {DEPRECATED_TASKS[tl]}.")
+                            f"'{task}' es una version antigua u obsoleta (no esta en la lista de retirada "
+                            f"del 24/11/2026): usa {DEPRECATED_TASKS[tl]}.")
                     else:
                         add(sline, "warning", "TASK002",
-                            f"'{task}' esta retirada desde el 24/11/2026 (sin soporte ni parches): hoy se "
-                            "ejecuta y solo deja avisos en el log, pero se elimina el 15/03/2027 y ese dia el "
-                            f"run fallara. Usa {DEPRECATED_TASKS[tl]}.")
+                            f"'{task}' esta retirada desde el 24/11/2026 (sin soporte ni parches): por ahora "
+                            "se ejecuta sin fallar (Learn anuncia un error de retirada que no falla el run; el "
+                            "27/11/2026 solo se veian avisos), pero se elimina el 15/03/2027 y ese dia el run "
+                            f"fallara. Usa {DEPRECATED_TASKS[tl]}.")
                 if tl.startswith("manualvalidation@") and env != "SERVER":
                     add(sline, "error", "MV001", "ManualValidation solo funciona en un job agentless ('pool: server').")
 
@@ -1129,13 +1155,17 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
 
             env_secrets = step_secret_env(s)
             bash_body = s.get("bash")
+            if bash_body is None and isinstance(task, str) and task.lower().startswith("bash@") \
+                    and isinstance(s.get("inputs"), dict):
+                bash_body = s["inputs"].get("script")
             if isinstance(bash_body, str) and not ERREXIT.search(bash_body):
                 cmds = [c for _, c in body_lines(bash_body) if strip_sh_comment(c).strip()]
                 if len(cmds) > 1:
                     add(line_of(bash_body, sline), "info", "BASH001",
                         "Script bash de varias lineas sin 'set -e': la tarea ejecuta 'bash <fichero>' sin "
-                        "opciones, bash sigue tras un comando fallido y el step solo falla si falla el "
-                        "ultimo. Empieza con 'set -euo pipefail'.")
+                        "opciones, bash sigue tras un comando fallido y el step solo falla si el script "
+                        "termina con codigo distinto de cero (el de su ultimo comando). Empieza con "
+                        "'set -euo pipefail'.")
             if isinstance(s.get("env"), dict):
                 for k, v in s["env"].items():
                     libres = unsanitized_free_params(v, runtime_free | webhooks) if isinstance(v, str) else []
@@ -1165,8 +1195,9 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
                         if env_secrets:
                             add(ln, "warning", "SEC007",
                                 f"xtrace en un step con secretos en el entorno ({', '.join(env_secrets)}): cada "
-                                "comando sale expandido en el log y el enmascarado solo tapa el valor exacto "
-                                "(no base64, URL-encoded ni trozos).")
+                                "comando sale expandido en el log y el enmascarado solo tapa el valor exacto y "
+                                "pocas codificaciones directas (no trozos, ni el valor mezclado con otro texto, "
+                                "como una cabecera Basic).")
 
                     # Inyeccion: parametros de ejecucion y payloads de webhook
                     for pm in re.finditer(r"\$\{\{\s*parameters\.([A-Za-z0-9_]+)((?:\.[\w\[\]'\"]+)*)\s*\}\}", code):

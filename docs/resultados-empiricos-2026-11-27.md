@@ -7,7 +7,7 @@ Pruebas reales para el artículo «Diez decisiones que Azure Pipelines toma por 
 
 - Una organización personal de pruebas, proyecto privado, Azure DevOps Services.
 - Repositorio creado para la prueba: `pruebas-articulo-pipelines` (ramas `main` y `prueba/logs`).
-- Pipelines en la carpeta `\pruebas-articulo`. En total, 29 definiciones y 55 ejecuciones en esta organización, en tres tandas, más 4 ejecuciones en un agente propio de otra organización: 59. Primera tanda: 15 definiciones y 31 ejecuciones, entre las 16:10 y las 16:32 UTC.
+- Pipelines en la carpeta `\pruebas-articulo`. En total, 42 definiciones y 66 ejecuciones en esta organización, en cuatro tandas, más 4 ejecuciones en un agente propio de otra organización: 70. Las tres primeras tandas y el agente propio suman las 59 que cita el artículo. Primera tanda: 15 definiciones y 31 ejecuciones, entre las 16:10 y las 16:32 UTC.
 - Agente: el único trabajo paralelo gratuito de Microsoft (`Azure Pipelines 1`). Los jobs de espera usan `pool: server` (tarea `Delay@1`), que no consume agente.
 - Variable group `prod-credentials` con un secreto ficticio `DEPLOY_PASSWORD` (20 caracteres), autorizado pipeline a pipeline.
 - Ajustes del proyecto al empezar: trigger implícito activo (*Disable implied YAML CI trigger* desactivado); token limitado al proyecto en pipelines que no son de release (activado); *Protect access to repositories in YAML pipelines* **desactivado**.
@@ -57,8 +57,8 @@ La ruta del script temporal observada: `/home/runner/work/_temp/<uuid>.sh` y `/h
 |---|---|
 | Parámetro libre `rama` = `main; echo ORDEN_INYECTADA_EJECUTADA; id -un` pegado con `${{ }}` en el script (`p10`) | Se ejecutan las tres órdenes: imprime `ORDEN_INYECTADA_EJECUTADA` y `vsts` |
 | El mismo valor por `env:` sin validar | Llega como un único argumento; no se ejecuta nada más |
-| El mismo valor por `env:` con la expresión regular del artículo | Rechazado: «Nombre de rama no admitido», código 1 |
-| Parámetro `rama` = `$(Build.BuildId)` | **El agente expande la macro también dentro de `env:`**: los tres pasos reciben `20`. La expresión regular lo acepta |
+| El mismo valor por `env:` con la expresión regular del artículo (`^[A-Za-z0-9._/][A-Za-z0-9._/-]*$`) | Rechazado: «Nombre de rama no admitido», código 1 |
+| Parámetro `rama` = `$(Build.BuildId)` | **El agente expande la macro también dentro de `env:`**: los tres pasos (el que lo pega con `${{ }}` y los dos que lo reciben por `env:`) reciben `20`. La expresión regular lo acepta |
 | Parámetro libre = `$(DEPLOY_PASSWORD)` en un job con el grupo cargado (`p14`) | **El script recibe el secreto** en la variable de entorno (longitud 20) |
 | Lo mismo con `${{ replace(parameters.texto, '$', '') }}` | Llega el texto `(DEPLOY_PASSWORD)`: sin `$` no hay macro |
 | Lanzar con un valor fuera de `values:` (`p6`, por API) | HTTP 400: «The 'entorno' parameter value 'produccion' is not a valid value.» No se crea la ejecución |
@@ -68,7 +68,7 @@ La ruta del script temporal observada: `/home/runner/work/_temp/<uuid>.sh` y `/h
 | Prueba | Resultado |
 |---|---|
 | Pipeline inicial en `main` (`p1`) | `version: command not found`; `deploy.sh` recibe 3 argumentos (`--version`, `--password`, `***`); paso en verde |
-| Pipeline inicial con `Build` roto (`p1b`) | `Build` falla y **`Deploy` se ejecuta y termina bien**. La ejecución queda como fallida, pero el despliegue se hizo |
+| Pipeline inicial con `Build` roto (`p1b`); la condición de `Deploy` es `eq(variables['Build.SourceBranch'], 'refs/heads/main')` | `Build` falla y **`Deploy` se ejecuta y termina bien**. La ejecución queda como fallida, pero el despliegue se hizo |
 | Pipeline corregido (`p2`) | `deploy.sh` recibe `--version 1.4.2`: el output cruza de stage con `isOutput=true` y `stageDependencies` |
 | Pipeline corregido con `Build` roto | `Deploy` queda **omitido** (`skipped`) |
 
@@ -82,7 +82,7 @@ La ruta del script temporal observada: `/home/runner/work/_temp/<uuid>.sh` y `/h
 
 ### 7. Bloqueo de despliegues
 
-Stage `Deploy` con un job de servidor que espera dos minutos; ejecuciones lanzadas con tres segundos de diferencia. No hay ningún *environment* ni check de *Exclusive lock*.
+Stage `Deploy` con un job de servidor que espera dos minutos (uno en `p4d`); ejecuciones lanzadas con tres segundos de diferencia. No hay ningún *environment* ni check de *Exclusive lock*.
 
 | Prueba | Resultado |
 |---|---|
@@ -111,7 +111,7 @@ En esta tanda solo hay agente de Microsoft; la persistencia entre jobs de un age
 
 | Prueba | Resultado |
 |---|---|
-| Pipeline que nombra el grupo sin estar autorizado (`p9`) | La ejecución no arranca: queda en `Checkpoint.Authorization` hasta que se autoriza el pipeline |
+| Pipeline que nombra el grupo sin estar autorizado (`p9`) | La ejecución no arranca: queda en `Checkpoint.Authorization` hasta que se autoriza el pipeline. Al autorizarlo por la API de permisos, la ejecución que esperaba continuó sola, sin relanzarla |
 | Check *Branch control* y rama no permitida | El stage que usa el grupo queda **fallido** («Branch protection check failed»), no omitido |
 | Token del job, con *Protect access to repositories* desactivado (`p13`) | Lee el contenido de un repositorio del proyecto que el job no referencia: HTTP 200. Ve 3 repositorios del proyecto |
 
@@ -138,7 +138,7 @@ Pruebas pedidas por la cuarta revisión. Seis definiciones más (`q1` a `q5b`) y
 
 La API acepta crear el check de bloqueo exclusivo con `type.id 2ef31ad6-baa0-403a-8b45-2cbc9b4e5563` (`ExclusiveLock`) sobre un recurso `environment`. Un job `deployment` admite `pool: server`.
 
-## Tercera tanda (18:15–18:26 UTC, ejecuciones 40 a 55)
+## Tercera tanda (lanzada entre las 18:15 y las 18:26 UTC, ejecuciones 40 a 55; las dos de 60 minutos terminaron a las 19:15 y 19:26)
 
 Pruebas pendientes, casi todas con jobs de servidor.
 
@@ -153,6 +153,77 @@ Pruebas pendientes, casi todas con jobs de servidor.
 | Job de servidor (`pool: server`) sin `timeoutInMinutes` con `Delay@1` de 70 minutos | Termina como fallido a los 60 minutos exactos (18:15:52–19:15:52) |
 | Check *Branch control* con «exigir rama protegida», sobre un grupo, lanzando desde `main` sin políticas de rama | Stage fallido: «Branch protection check failed» |
 | Lo mismo tras añadir a `main` una política de revisores mínimos | El check pasa y el stage termina bien |
+
+## Cuarta tanda (22:25–22:35 UTC, ejecuciones 56 a 66)
+
+Pruebas de verificación tras la revisión técnica: lo que hasta entonces era solo documentación,
+inferencia o duda. Ocho definiciones más (`t1` a `t6`), dos variable groups (`grupo-lock`, con un
+check *Exclusive lock*, y `grupo-especial`, con un secreto ficticio de 14 caracteres que incluye
+espacio, `@`, `"`, `/`, `&` y `+`) y un *environment* `pruebas-r1`.
+
+### Agente (`t1`, `t5`, `t6`)
+
+| Prueba | Resultado |
+|---|---|
+| Job `deployment` **sin** `checkout: self` que ejecuta `./deploy.sh` | La carpeta de fuentes está vacía: «./deploy.sh: No such file or directory», código 127 |
+| El mismo job **con** `checkout: self` | El repositorio está (`.git README.md VERSION deploy.sh …`) y el script se ejecuta, código 0 |
+| Parámetro libre con valor `$(DEPLOY_PASSWORD)` por `env:` en un job que **no** carga el grupo | Llega el texto literal `$(DEPLOY_PASSWORD)` (18 caracteres): la macro no se expande |
+| `echo "##VSO[task.setvariable variable=mayus]…"` y `echo "##Vso[Task.SetVariable Variable=mixto]…"` | No se interpretan: se imprimen tal cual y la variable no existe en el paso siguiente (`$(mayus)`, `$(mixto)` sin resolver). La forma en minúsculas sí fija la variable |
+| Secreto mapeado por `env:`; `grep` del secreto en `$AGENT_TEMPDIRECTORY/*.sh` | 0 ficheros de 4: el script temporal no contiene el secreto |
+| Step que escribe en stderr, sin `failOnStderr` | Termina bien |
+| El mismo con `failOnStderr: true` | Falla: «Bash wrote one or more lines to the standard error stream.» |
+| Step con `exit 3` a mitad | Falla: «Bash exited with code '3'.» |
+| `vmImage: ubuntu-latest` | `ImageOS=ubuntu26`, imagen `20261122.9.1`. Con `ubuntu-24.04`: `ubuntu24`, imagen `20261122.23.1` (igual que en la segunda tanda) |
+| `CopyFiles@2.279.0` (versión completa vigente) | Se resuelve y se ejecuta: «Version : 2.279.0» |
+| `CopyFiles@2.198.1` (versión completa antigua, aún publicada) | Se resuelve y se ejecuta: «Version : 2.198.1», con el aviso «relies on an unsupported version of Node.js» |
+| Vista previa con `CopyFiles@2.1.0`, `@2.0.0` y `@2.278.0` (versiones que no existen) | HTTP 400: «A task is missing. The pipeline references a task called 'CopyFiles'… (Task version 2.1.0…)» |
+| Vista previa con `CopyFiles@2.279` | HTTP 400: «Task reference must be in the format <NAME>@<MAJOR_VERSION> or <NAME>@<MAJOR_VERSION.M…» |
+| Tras fallar el primer step: step con `condition: eq(variables['Build.Reason'], 'Manual')` | **Se ejecuta**. El step sin condición y el que lleva `and(succeeded(), …)` quedan omitidos |
+| Tras fallar el job A: job B con esa misma condición propia y job C sin condición, ambos con `dependsOn: A` | B **se ejecuta**; C se omite |
+
+La API de tareas (`distributedtask/tasks/{id}?allversions=true`) listaba 34 versiones publicadas de
+`CopyFiles`, de la 1.1.4 a la 2.279.0.
+
+### Enmascarado de variantes de un secreto
+
+Con `DEPLOY_PASSWORD` (20 caracteres alfanuméricos y guiones) y con el secreto de caracteres
+especiales:
+
+| Lo que se imprime | En el log |
+|---|---|
+| El valor exacto | `***` |
+| El valor dentro de un texto mayor (`xx<secreto>yy`) | `xx***yy` |
+| Su base64 (del secreto solo) | `***` |
+| Su URL-encode con `%20` (`urllib.parse.quote`) | `***` |
+| Su JSON escapado, con comillas y sin ellas | `***` |
+| URL-encode con `+` por espacio (`quote_plus`) | En claro |
+| HTML/XML escapado (`&quot;`, `&amp;`) | En claro |
+| `printf '%q'` (escapado de shell) | En claro |
+| Hexadecimal, invertido, en mayúsculas, con un espacio entre caracteres | En claro |
+
+Junto con la primera tanda (el base64 de `deploy:<secreto>` y un trozo de cuatro caracteres salen
+en claro): el agente tapa el valor y unas pocas codificaciones directas de él, no lo que mezcla el
+secreto con otro texto antes de codificar.
+
+### Bloqueos (`t2`, `t3a`, `t3b`, `t4a`, `t4b`)
+
+Jobs de servidor. En las pruebas del run antiguo, A se lanza primero con un stage previo que espera
+tres minutos y B, cuatro segundos después, sin espera; el despliegue dura un minuto.
+
+| Prueba | Resultado |
+|---|---|
+| `lockBehavior: sequential` de stage; el run antiguo llega tarde | B despliega 22:25:59–22:27:00. A llega y **despliega** 22:28:58–22:29:58 |
+| Check *Exclusive lock* en el *environment* con `lockBehavior: sequential`; el antiguo llega tarde | B 22:26:05–22:27:07. A **despliega** 22:29:04– |
+| Check *Exclusive lock* en el *environment* con `lockBehavior: runLatest`; el antiguo llega tarde | B 22:30:31–22:31:32. A **despliega** desde las 22:33:30 |
+| Check *Exclusive lock* en un **variable group**; dos pipelines distintos con `lockBehavior: sequential`, lanzados con tres segundos de diferencia | El primero ocupa el stage 22:26:07–22:28:07; el segundo queda pendiente y entra a las 22:28:10 |
+
+### Environment creado por el YAML
+
+| Prueba | Resultado |
+|---|---|
+| Crear por API una definición cuyo YAML nombra un *environment* inexistente (`pruebas-r1`) | El *environment* se crea al momento, sin checks y **sin ningún pipeline autorizado** |
+| Primer run de ese pipeline | El stage con el job `deployment` queda pendiente en `Checkpoint.Authorization` |
+| Autorizar el pipeline en el *environment* por la API de permisos | El run que esperaba **continúa solo** y despliega (22:28:39) |
 
 ## Agente propio (18:17–18:20 UTC)
 
@@ -179,11 +250,14 @@ No se probó con Docker real en este agente, para no tocar su configuración: la
 ## Sin probar
 
 - Que un pipeline lea con `ps` los argumentos de un proceso de otro pipeline (haría falta un segundo agente en la misma máquina).
-- `docker login` real en un agente propio.
+- `docker login` real en un agente propio, y si un proceso lanzado con `setsid` o un contenedor sobreviven al job.
+- Que el agente propio recree las carpetas de artefactos y de resultados de test entre ejecuciones (lo dice la documentación).
 - El desfase del cron en los días de cambio de hora.
+- Cancelar una ejecución mientras está en cola (la documentación dice que se cancela entera).
+- El «retirement error» que la documentación anuncia para las tareas retiradas: el 27/11 solo había avisos.
 
 ## Qué queda creado en la organización
 
-Repositorio `pruebas-articulo-pipelines`, 29 pipelines en `\pruebas-articulo` (los dos programados, desactivados), los grupos `prod-credentials` y `grupo-protegido` con sus checks de rama, el *environment* `pruebas-prod` con su check de bloqueo exclusivo y 55 ejecuciones. La política de rama que se añadió a `main` para una prueba está retirada.
+Repositorio `pruebas-articulo-pipelines`, 42 pipelines en `\pruebas-articulo` (los dos programados, desactivados), los grupos `prod-credentials` y `grupo-protegido` con sus checks de rama, `grupo-lock` con su check de bloqueo exclusivo y `grupo-especial`, los *environments* `pruebas-prod` (con check de bloqueo exclusivo) y `pruebas-r1`, y 66 ejecuciones. Todos los secretos son ficticios. La política de rama que se añadió a `main` para una prueba está retirada.
 
 En la organización del agente propio no queda nada: el repositorio, los tres pipelines, su carpeta y la autorización del pool se borraron al terminar, y los ficheros de marca del agente también. Se puede borrar todo sin afectar al resto del proyecto.

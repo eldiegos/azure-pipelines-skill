@@ -41,7 +41,7 @@ Confirmado además en un agente propio con Linux (tres pipelines distintos, uno 
 | Ídem, `/tmp` | Práctica general | Confirmado: sigue ahí |
 | Ídem, `Agent.TempDirectory` | «No: se limpia tras cada job» (Learn) | Confirmado: el siguiente pipeline no lo encuentra |
 | Ídem, `_work/<n>` | Persiste (Learn) | Confirmado: el mismo pipeline lo reencuentra en su siguiente ejecución, y otro pipeline puede leer la carpeta de trabajo ajena |
-| `self-hosted-agents.md` §9 y §11, procesos en segundo plano: «[NO CONFIRMADO] que el agente los mate; asumir que pueden sobrevivir» | Sin confirmar | **Observado lo contrario**: un `nohup … &` lanzado por un step ya no existía cuando se ejecutó el siguiente job. El agente (v. actual, servicio systemd) termina los procesos que deja el job. Mantener la recomendación de matarlos explícitamente, pero quitar el «pueden sobrevivir» como hecho |
+| `self-hosted-agents.md` §9 y §11, procesos en segundo plano: «[NO CONFIRMADO] que el agente los mate; asumir que pueden sobrevivir» | Sin confirmar | **Observado lo contrario**: un `nohup … &` lanzado por un step ya no existía cuando se ejecutó el siguiente job. El agente (instalado como servicio) terminó ese proceso al acabar el job. Mantener la recomendación de matarlos explícitamente, pero quitar el «pueden sobrevivir» como hecho |
 
 ## 2. Comportamientos que la skill no describe y ahora se conocen
 

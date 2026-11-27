@@ -125,7 +125,7 @@ stages:
               MODE: ${{ parameters.mode }}          # restringido por values:
               API_TOKEN: $(API_TOKEN)               # secreto del grupo: solo por env:
               # Lo que viene de un webhook o de un string libre, tambien por env:
-              # WORK_ITEM_ID: ${{ parameters.<hook>.resource.id }}
+              # WORK_ITEM_ID: ${{ replace(parameters.<hook>.resource.id, '$', '') }}
 
           # Pipeline Artifact: lo que recomienda Microsoft. Si el agente que lo descarga no
           # alcanza su almacenamiento (se cuelga), PublishBuildArtifacts@1 y

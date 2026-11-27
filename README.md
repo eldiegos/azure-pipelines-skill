@@ -13,8 +13,8 @@ nada, después que funcione y después que sea cómodo.
   procedimiento para crear, modificar, revisar, auditar y depurar.
 - `skills/azure-pipelines/references/`: seguridad por capas, sintaxis del YAML, agentes
   propios, operación y convenciones de autoría. Cada afirmación lleva su fuente de Microsoft
-  Learn, se marca como **[OBSERVADO]** si se comprobó en ejecuciones reales, o como no
-  confirmada.
+  Learn, se marca como **[OBSERVADO]** si se comprobó en ejecuciones reales, o se etiqueta
+  como práctica general, criterio propio, inferencia o no confirmada.
 - `skills/azure-pipelines/assets/pipeline-skeleton.yml`: esqueleto seguro por defecto.
 - `skills/azure-pipelines/scripts/check_pipeline.py`: comprobador estático (seguridad,
   corrección, valores por defecto que cambian el resultado sin avisar, agentes propios e
@@ -24,7 +24,7 @@ nada, después que funcione y después que sea cómodo.
 
 ## Pruebas reales
 
-Las afirmaciones marcadas como **[OBSERVADO]** salen de 59 ejecuciones en Azure DevOps
+Las afirmaciones marcadas como **[OBSERVADO]** salen de 70 ejecuciones en Azure DevOps
 Services el 27/11/2026, con un agente de Microsoft y un agente propio Linux:
 
 - [`docs/resultados-empiricos-2026-11-27.md`](docs/resultados-empiricos-2026-11-27.md): qué

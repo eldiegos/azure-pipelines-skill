@@ -1,0 +1,94 @@
+# Casos adversos para las reglas nuevas: la columna de la derecha dice que se espera
+trigger: none
+parameters:
+  - name: rama
+    type: string
+    default: main
+  - name: hook
+    type: string
+    default: x
+pool:
+  name: propio
+stages:
+  - stage: A
+    jobs:
+      - job: A1
+        timeoutInMinutes: 5
+        steps:
+          - bash: |
+              set -eo pipefail
+              echo "##vso[task.setvariable isOutput=true;variable=Version]1.0"
+              echo "##vso[task.setvariable variable=date]hoy"
+            name: calc
+          - bash: |
+              echo uno \
+                dos
+          - bash: |
+              if true; then
+                echo x
+              fi
+          - bash: |
+              set -o errexit
+              echo a
+              echo b
+          - bash: |
+              set +e
+              echo a
+              echo b
+          - bash: |
+              unset -e FOO
+              echo b
+          - task: Bash@3
+            inputs:
+              targetType: inline
+              script: |
+                echo a
+                echo b
+  - stage: B
+    condition: Succeeded('A')                                   # ok
+    jobs:
+      - job: B1
+        timeoutInMinutes: 5
+        condition: |
+          and(
+            not(canceled()),
+            eq(variables['x'], 'y')
+          )
+        steps:
+          - bash: echo "$(calc.Version) $(VERSION)"              # OUT002 por VERSION (mayusculas)
+          - bash: echo ok
+            env:
+              A: ${{ eq(parameters.rama, 'main') }}              # ok: booleano
+              B: ${{ replace(lower(parameters.rama), '$', '') }} # ok
+              C: ${{ replace(replace(parameters.rama,'$',''), ';', '') }}  # ok
+              D: ${{ lower(parameters.rama) }}                   # SEC021
+              E: "refs/heads/${{ parameters.rama }}"             # SEC021
+              F: ${{ replace(parameters.rama, ';', '') }}        # SEC021
+  - stage: C
+    condition: eq(dependencies.A.outputs['A1.calc.Version'], '1.0')   # COND001
+    variables:
+      version: $[ stageDependencies.A.A1.outputs['calc.Version'] ]
+    jobs:
+      - job: C1
+        timeoutInMinutes: 5
+        pool:
+          name: Azure Pipelines                                  # POOL002 info: hosted sin vmImage
+        steps:
+          - bash: echo "$(version) $(date)"                      # version declarada; date -> OUT002 (falso positivo conocido)
+      - deployment: C2
+        timeoutInMinutes: 5
+        pool: server
+        environment: prod.vm1
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - bash: echo hi
+  - stage: Reproducir
+    condition: and(succeeded(), ${{ eq(parameters.rama, 'main') }})   # ok
+    jobs:
+      - job: R1
+        timeoutInMinutes: 5
+        steps:
+          - bash: echo r
+            condition: failed()                                  # ok

@@ -13,8 +13,9 @@ Para escribir un pipeline bastan 2, 4, 6, 10 y 11; 1, 3, 5 y 8 son de quien admi
 
 Leyenda: ⚠️ = gotcha. **[NO CONFIRMADO]** = lo que no aparece en la documentación de
 Learn consultada; se indica para no inventarlo.
-**[OBSERVADO]** = comprobado en ejecuciones reales el 27/11/2026 (detalle en `docs/resultados-empiricos-2026-11-27.md` del repositorio de la skill). Es de ese día, esa organización y esa versión del agente: confirma o desmiente, no sustituye a la documentación. El agente propio de la prueba: Ubuntu 24.04, servicio systemd, un solo
-agente en la máquina, tres pipelines distintos ejecutados uno tras otro.
+**[OBSERVADO]** = comprobado en ejecuciones reales el 27/11/2026 (detalle en `docs/resultados-empiricos-2026-11-27.md` del repositorio de la skill). Es de ese día, esa organización y esa versión del agente: confirma o desmiente, no sustituye a la documentación. El agente propio de la prueba: Ubuntu 24.04, instalado como servicio, tres
+pipelines distintos ejecutados uno tras otro. Las pruebas de secretos, `ps` y Docker se
+hicieron en agentes de Microsoft.
 
 URLs base usadas (todas con `?view=azure-devops` o `?view=azure-pipelines`):
 
@@ -535,7 +536,10 @@ if ($LASTEXITCODE -ne 0) { Write-Host "##vso[task.logissue type=error]mvn fallo"
   (`BashV3/bash.ts`: escribe el script en `Agent.TempDirectory` y lanza `bash <fichero>`
   sin opciones). **[OBSERVADO]**: `./compilar.sh` (falla) seguido de `./publicar.sh`
   imprimió `PUBLICADO` y el step terminó en verde; con `set -euo pipefail` se detuvo con
-  «Bash exited with code '1'». El step falla solo si el **último** comando sale con ≠ 0.
+  «Bash exited with code '1'». El step falla solo si el script termina con código ≠ 0, que
+  sin `set -e` es el de su **último** comando (o si `failOnStderr` es `true` y algo escribe
+  en stderr). **[OBSERVADO]**: `exit 3` → «Bash exited with code '3'»; stderr sin
+  `failOnStderr` → verde; con él → «Bash wrote one or more lines to the standard error stream».
   Poner `set -euo pipefail` explícito [BASH001 del comprobador]. Límites de `-e`: ignora
   el fallo de un comando usado como condición de `if`/`while` o seguido de `&&`/`||`, y
   no detecta una macro `$(x)` sin resolver usada como argumento (bash dice `x: command
@@ -676,7 +680,7 @@ if ($LASTEXITCODE -ne 0) { Write-Host "##vso[task.logissue type=error]mvn fallo"
   así que esa prueba no separa el valor por defecto del tope. La que sí lo separa: un job
   agentless (tope de 30 días) sin `timeoutInMinutes` terminó como **failed** a los 60 min
   exactos. Con `timeoutInMinutes: 1`, cancelado al minuto con el mismo mensaje. `0` = máximo: **"Forever on self-hosted agents"**; 360 min hosted
-  público; 60 min hosted privado sin pagar (360 si es parallel job de pago). [JOBS]
+  público (caso en extinción: ya no se pueden crear proyectos públicos, [HOSTED]); 60 min hosted privado sin pagar (360 si es parallel job de pago). [JOBS]
   [PARALLEL]
 - ⚠️ El timeout **empieza cuando el job empieza a correr**: *"It doesn't include the time
   the job is queued or is waiting for an agent."* [JOBS]
@@ -729,8 +733,8 @@ Microsoft Learn no cubre.
 | `_work/_tool` (`Agent.ToolsDirectory`) | **Sí** (caché de tool installers) | [VARS] |
 | Fichero de `DownloadSecureFile@1` (en `Agent.TempDirectory`) | No: borrado al acabar el job, *"whether it succeeds, fails, or is canceled"* | [SECFILE] |
 | `.git/config` del repo en `s/` (cambios locales de `git config`, ramas locales) | **Sí**: *"The build pipeline doesn't automatically clean up ... undoing local `git config` changes"* | [GITCMD] |
-| HOME del usuario del agente: `~/.m2`, `~/.npmrc`, `~/.gitconfig`, `~/.git-credentials`, `~/.netrc`, `~/.docker/config.json`, `~/.azure`, `~/.config`, `~/.cache` | **Sí**: el agente no los toca | Learn solo dice que *"machine-level caches and configuration persist from run to run"* [AGENTS]. **[OBSERVADO]**: un fichero escrito por un pipeline en el HOME seguía allí para otro pipeline distinto; un `docker login` real dejó la credencial en `~/.docker/config.json` |
-| `/tmp`, `/var/tmp` | **Sí** (hasta reinicio / `systemd-tmpfiles`) | **[OBSERVADO]**: seguía allí para otro pipeline |
+| HOME del usuario del agente: `~/.m2`, `~/.npmrc`, `~/.gitconfig`, `~/.git-credentials`, `~/.netrc`, `~/.docker/config.json`, `~/.azure`, `~/.config`, `~/.cache` | **Sí**: el agente no los toca | Learn solo dice que *"machine-level caches and configuration persist from run to run"* [AGENTS]. **[OBSERVADO]**: un fichero de marca escrito por un pipeline en el HOME seguía allí para otro pipeline distinto. Con Docker solo se probó en un agente de Microsoft: un `docker login` real dejó la credencial en `~/.docker/config.json`, y seguía allí en el step siguiente |
+| `/tmp`, `/var/tmp` | **Sí** (hasta reinicio / `systemd-tmpfiles`) | **[OBSERVADO]** en `/tmp`: seguía allí para otro pipeline. `/var/tmp`: **[PRÁCTICA GENERAL, no doc de MS]** |
 | Procesos lanzados en segundo plano por un step | **No** en la prueba: el agente los terminó al acabar el job (ver 11.4) | **[OBSERVADO]** con `nohup … &`; sin documentar |
 
 - **[OBSERVADO]** Las filas de `_work/_temp` y `_work/<n>`: lo que un pipeline dejó en
@@ -763,8 +767,11 @@ Microsoft Learn no cubre.
   usuario puede leer `.git/config` mientras el job corre.
 - ⚠️ Un script que haga `git config --global ...` o `git credential approve` escribe en
   `~/.gitconfig` / `~/.git-credentials` del usuario del agente y **lo hereda el siguiente pipeline**.
-  Preferir `git -c http.<url>.extraheader="AUTHORIZATION: bearer $TOKEN" ...` (por
-  comando) frente a configuración global. [GITCMD] + **[PRÁCTICA GENERAL, no doc de MS]**
+  Preferir la cabecera por comando frente a la configuración global, y por **entorno**, no
+  con `git -c http.<url>.extraheader="AUTHORIZATION: bearer $TOKEN"`, que deja el token en
+  argv: `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
+  GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $TOKEN" git fetch ...` (`security.md` §8).
+  [GITCMD] + **[PRÁCTICA GENERAL, no doc de MS]**
 - ⚠️ Mismo patrón con `docker login` (`~/.docker/config.json`), `az login` (`~/.azure`),
   `npm login` (`~/.npmrc`), `mvn` (`~/.m2/settings.xml`): credenciales que sobreviven al
   job y que lee cualquier otro pipeline del agente. Usar ficheros de config por job bajo
@@ -792,9 +799,9 @@ Microsoft Learn no cubre.
   *"puts your inline script contents into a temporary batch file"* [CMD2]), el secreto queda
   **en claro en disco** mientras corre el step. Usar `env:` y `$VAR` dentro del script.
   En Linux no lo dice Learn, pero sí el código de `BashV3` y la prueba. **[OBSERVADO]**:
-  `grep` del secreto en `$AGENT_TEMPDIRECTORY/*.sh` encontró el script temporal de la tarea
-  (`…/_work/_temp/<uuid>.sh`) con la contraseña ya sustituida, y `ps -eo args` mostró el
-  proceso con la contraseña en sus argumentos.
+  en un agente de Microsoft, `grep` del secreto en `$AGENT_TEMPDIRECTORY/*.sh` encontró el
+  script temporal de la tarea (`/home/vsts/work/_temp/<uuid>.sh`) con la contraseña ya
+  sustituida, y `ps -eo args` mostró el proceso con la contraseña en sus argumentos.
 - Linux — **[PRÁCTICA GENERAL, no doc de MS]**:
   - `/proc/<pid>/cmdline` (y por tanto `ps aux`) lo puede leer **cualquier usuario** de la
     máquina, salvo `/proc` montado con `hidepid=2`. Un secreto en argv lo ve todo el mundo.

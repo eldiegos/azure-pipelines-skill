@@ -22,7 +22,7 @@ compatibility: >
 metadata:
   verified: "2026-11-27"
   sources: >
-    Microsoft Learn (azure/devops/pipelines) y 59 ejecuciones reales en Azure DevOps
+    Microsoft Learn (azure/devops/pipelines) y 70 ejecuciones reales en Azure DevOps
     Services el 27/11/2026 (agente de Microsoft y agente propio Linux)
 ---
 
@@ -76,11 +76,12 @@ de grupos. Como crear un perfil: `references/conventions.md` §4.
 Cada una tiene detras una forma concreta de filtrar un secreto o de ejecutar codigo
 ajeno; el detalle, el porque y la fuente estan en `references/security.md`.
 
-Las referencias distinguen tres clases de afirmacion: lo que dice Microsoft Learn (con su
-enlace), lo **[OBSERVADO]** en ejecuciones reales el 27/11/2026 y lo **NO CONFIRMADO**. Al
-explicar o revisar, no presentes como documentado lo que solo esta observado, ni como
-seguro lo no confirmado: una observacion es de un dia, una organizacion y una version del
-agente.
+Las referencias dicen de donde sale cada afirmacion: de Microsoft Learn (con su enlace o
+etiqueta), **[OBSERVADO]** en ejecuciones reales el 27/11/2026, practica general de Linux
+(**[PRACTICA GENERAL, no doc de MS]**), criterio propio o inferencia, o **NO CONFIRMADO**.
+Al explicar o revisar, no presentes como documentado lo que solo esta observado o
+inferido, ni como seguro lo no confirmado: una observacion es de un dia, una organizacion
+y una version del agente.
 
 1. **Secretos solo por `env:`**, nunca como `$(SECRETO)` dentro del texto de un script ni
    en los `arguments` de una tarea. La macro se pega antes de ejecutar: el valor acaba en
@@ -98,8 +99,9 @@ agente.
    entero (`[[ =~ ]]`, no `echo | grep`) y se le quita el `$` al compilar
    (`${{ replace(parameters.x, '$', '') }}`).
 3. **Variable groups en el stage o job que los usa**, no a nivel de pipeline: en la raiz,
-   sus secretos estan al alcance de todos los stages y sus checks se evaluan en todos
-   (con Branch control, en una rama no permitida falla hasta el stage que compila). Las
+   sus secretos estan al alcance de todos los stages y sus checks actuan ya en el
+   primero (con Branch control, en una rama no permitida falla el stage que compila y los
+   demas se omiten). Las
    credenciales de un entorno, solo en los agentes de ese entorno. Cada grupo autorizado
    pipeline a pipeline, sin "Open access", y con el check Branch control si da acceso a
    produccion (una `condition` del YAML no protege: la quita quien edita la rama). Si el
@@ -109,9 +111,12 @@ agente.
    `~/.npmrc`, `~/.docker/config.json`, `git config --global`, `az login`, `/tmp`: todo
    eso sobrevive al job y lo hereda el siguiente pipeline del agente. Ficheros con
    secretos: `umask 077`, `mktemp` dentro de `$AGENT_TEMPDIRECTORY`, `trap ... EXIT`.
-5. **El log es publico para quien puede ver el build.** El enmascarado solo tapa el
-   valor exacto: no base64 (cabeceras Basic), ni URL-encoded, ni trozos, ni JSON
-   escapado. Registra los derivados con `##vso[task.setsecret]` antes de imprimir nada,
+5. **El log es publico para quien puede ver el build.** El enmascarado tapa el valor
+   exacto y pocas codificaciones directas de el (observado: su base64, su URL-encode
+   con `%20` y su JSON escapado). No tapa trozos, ni el valor mezclado con otro texto
+   antes de codificar (una cabecera Basic es el base64 de `usuario:secreto`), ni
+   hexadecimal, HTML/XML escapado, `+` por espacio, mayusculas o invertido. No cuentes
+   con lo primero: registra los derivados con `##vso[task.setsecret]` antes de imprimir nada,
    no hagas `set -x` con secretos en el entorno, no vuelques `env`, no publiques
    artifacts con secretos y no fijes secretos con `task.setvariable` salvo que otro step
    lo necesite (Microsoft lo desaconseja).
@@ -164,25 +169,31 @@ agente.
   una sustitucion de comando: `x: command not found` y el step sigue en verde, con los
   argumentos descolocados. Quien consume un valor comprueba que no llega vacio.
 - Declara siempre el `pool` y, si es de Microsoft, la imagen con version
-  (`vmImage: ubuntu-24.04`): `ubuntu-latest` y el job sin `pool` cambian de imagen sin
-  avisar (ya eran Ubuntu 26 cuando Learn aun decia 24.04).
+  (`vmImage: ubuntu-24.04`): `ubuntu-latest` y el job sin `pool` cambian de sistema sin
+  avisar (ya eran Ubuntu 26 cuando Learn aun decia 24.04). La version fija el sistema, no
+  las herramientas preinstaladas, que cambian cada semana: fijalas aparte.
 - Fija el JDK, Node o la herramienta que uses: el default del agente cambia sin aviso.
   Y no confies en el PATH del servicio: es una foto de cuando se arranco el agente.
 - En bash empieza con `set -euo pipefail`: la tarea ejecuta `bash <fichero>` sin
-  opciones y el step solo falla si falla el ultimo comando. `-e` no cubre un comando en
+  opciones y el step solo falla si el script termina con codigo distinto de cero, que
+  es el de su ultimo comando. `-e` no cubre un comando en
   la condicion de un `if` ni seguido de `&&`/`||`. En PowerShell 5.1 comprueba
   `$LASTEXITCODE` tras cada binario nativo (solo cuenta el del ultimo).
 - `timeoutInMinutes` explicito en cada job (el default es 60, tambien en jobs de
   servidor y en agentes propios; en un agente propio, `0` es sin limite).
 - `lockBehavior` en el stage que despliega: sin el, dos runs entran a la vez.
   `sequential` los pone en cola por orden de llegada; `runLatest` cancela los que
-  esperan, solo de la misma rama. Es un bloqueo de ese pipeline: si varios pipelines
+  esperan y han sido superados por otro posterior de la misma rama. Es un bloqueo de ese pipeline: si varios pipelines
   despliegan en el mismo destino, job `deployment` con `environment:` y check Exclusive
   lock en el environment (creado antes y a mano: nombrarlo en el YAML lo crea sin
-  checks). Ningun bloqueo impide que un run antiguo que llega tarde pise al reciente.
+  checks, y el run espera a que alguien autorice el pipeline). El check tambien
+  serializa pipelines si se pone en otro recurso comun, como un variable group. Un job `deployment` no clona el repo: `checkout: self` si lo necesita. Ningun
+  bloqueo impide que un run antiguo que llega tarde pise al reciente (observado con
+  `sequential`, con `runLatest` y con el check).
 - Un horario definido en la interfaz anula todos los `cron` del YAML.
-- Las tareas retiradas el 24/11/2026 siguen saliendo en verde, con avisos, hasta que se
-  eliminen el 15/03/2027: un run correcto no dice que sus tareas sigan vigentes.
+- Las tareas retiradas el 24/11/2026 siguen ejecutandose sin fallar (el 27/11/2026, en
+  verde y con avisos) hasta que se eliminen el 15/03/2027: un run correcto no dice que
+  sus tareas sigan vigentes.
 - Entre stages, Pipeline Artifacts (`publish:` / `download:`), que es lo que recomienda
   Microsoft, salvo que el agente no alcance su almacenamiento (se cuelga al descargar):
   entonces `PublishBuildArtifacts@1` / `DownloadBuildArtifacts@1`. Lo dice el perfil.

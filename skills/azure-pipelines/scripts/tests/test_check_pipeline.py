@@ -409,3 +409,45 @@ class SilentDefaults(unittest.TestCase):
         self.assertEqual(cp.unsanitized_free_params("${{ replace(parameters.rama, '$', '') }}", free), [])
         self.assertEqual(cp.unsanitized_free_params("${{ replace(parameters.rama, '$(', '') }}", free), ["rama"])
         self.assertEqual(cp.unsanitized_free_params("${{ parameters.otro }}", free), [])
+
+
+class EdgeCases(unittest.TestCase):
+    """Casos adversos de las reglas nuevas: ni falsos positivos ni huecos conocidos."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.found = cp.check_file(FIX / "edge-cases.yml", None)
+
+    def lines(self, rule):
+        return sorted(f.line for f in self.found if f.rule == rule)
+
+    def test_condition(self):
+        # Succeeded('A') en mayusculas, condicion multilinea con not(canceled()) y failed() valen;
+        # una condicion sobre un output, sin funcion de estado, no
+        self.assertEqual(self.lines("COND001"), [68])
+
+    def test_free_parameter_in_env(self):
+        # valen el booleano eq(...), replace(lower(x), '$', '') y el replace anidado;
+        # no valen lower(x), el parametro dentro de un texto ni un replace de otro caracter
+        self.assertEqual(self.lines("SEC021"), [64, 65, 66])
+
+    def test_macro_from_another_job(self):
+        # $(VERSION) casa sin distinguir mayusculas; $(calc.Version) y $(date) (comando) no
+        self.assertEqual(self.lines("OUT002"), [58])
+
+    def test_bash_errexit(self):
+        # sin set -e: if de varias lineas, 'set +e', 'unset -e' y Bash@3 inline;
+        # con el: 'set -eo pipefail' y 'set -o errexit'; una linea continuada es un solo comando
+        self.assertEqual(self.lines("BASH001"), [26, 34, 38, 44])
+
+    def test_deploy_stage_by_words_not_substrings(self):
+        # 'C' tiene un deployment; 'Reproducir' contiene 'prod' pero no es un despliegue
+        self.assertEqual(self.lines("LOCK001"), [67])
+        self.assertTrue(cp.is_deploy_name("DeployProd"))
+        self.assertTrue(cp.is_deploy_name("Despliegue_PRO"))
+        self.assertFalse(cp.is_deploy_name("Reproducir"))
+        self.assertFalse(cp.is_deploy_name("Producto"))
+
+    def test_pool(self):
+        # pool de Microsoft sin vmImage: nota; pool propio en la raiz y 'pool: server': nada
+        self.assertEqual([(f.line, f.severity) for f in self.found if f.rule == "POOL002"], [(75, "info")])

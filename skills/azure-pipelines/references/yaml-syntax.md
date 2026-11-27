@@ -72,9 +72,9 @@ URLs base (todas bajo `https://learn.microsoft.com/en-us/azure/devops/pipelines/
   Tareas soportadas de serie: `Delay`, `AzureFunction`, `InvokeRESTAPI`, `ManualValidation`,
   `PublishToAzureServiceBus`, `AzureMonitor` (alertas), `QueryWorkItems`. Timeout por defecto
   60 min; **máximo 30 días**. [JOBS] **[OBSERVADO]**: sin `timeoutInMinutes`, un `Delay@1` de
-  70 min terminó como **failed** a los 60 min exactos. No espera agente ni consume parallel
-  job, y un job `deployment` también admite `pool: server`: sirve para probar bloqueos,
-  checks y horarios sin gastar agente.
+  70 min terminó como **failed** a los 60 min exactos, y un job `deployment` admitió
+  `pool: server`. Como no espera agente (y, según Learn, no consume parallel job), sirve para
+  probar bloqueos, checks y horarios sin gastar agente.
   ```yaml
   jobs:
   - job: Esperar
@@ -208,7 +208,8 @@ jobs:
 
 ### 2.1 Macro `$(var)`
 - Se sustituye antes de ejecutar cada task. Si no existe, se deja tal cual (porque `$()` puede
-  significar algo en bash). [VARS]
+  significar algo en bash). [VARS] **[OBSERVADO]** también en `env:`: la macro de una variable
+  que el job no tiene llega al script como texto literal (`$(mayus)`, `$(DEPLOY_PASSWORD)`).
 - ⚠️ Una macro sin resolver **no da error**, y en bash es peor que un literal: `$(version)` es una
   sustitución de comando. **[OBSERVADO]**: `./deploy.sh --version $(version) --password …`, con
   `version` fijada por `setvariable` en otro stage, produjo `version: command not found`,
@@ -454,7 +455,12 @@ Columna "¿disponible en templates (`${{ }}`)?" según PREDEF.
 ### 3.8 `System.AccessToken`
 - Siempre disponible en YAML pero **hay que mapearlo**:
   ```yaml
-  - bash: curl -H "Authorization: Bearer $SYSTEM_ACCESSTOKEN" "$(System.CollectionUri)…"
+  - bash: |
+      set -euo pipefail
+      umask 077
+      hdr="$(mktemp -p "$AGENT_TEMPDIRECTORY")"; trap 'rm -f "$hdr"' EXIT
+      printf 'Authorization: Bearer %s\n' "$SYSTEM_ACCESSTOKEN" > "$hdr"   # por fichero, no en argv
+      curl --fail --silent --show-error -H @"$hdr" "${SYSTEM_COLLECTIONURI}_apis/projects?api-version=7.1"
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
   ```
@@ -519,7 +525,11 @@ Comparaciones de strings: **ordinal ignore-case** en todas. [EXPR]
   [COND]
 - ⚠️ **Poner `condition` reemplaza el `succeeded()` implícito**: `condition: eq(variables.x, 'y')`
   corre aunque lo anterior falle **o se cancele**. Escribe `and(succeeded(), …)`. [COND, STAGES]
-  [COND001 del comprobador] **[OBSERVADO]**, las dos mitades:
+  [COND001 del comprobador] Vale igual para steps y jobs. **[OBSERVADO]**: tras fallar el
+  primer step, un step con `condition: eq(variables['Build.Reason'], 'Manual')` se ejecutó, y
+  se omitieron el step sin condición y el que llevaba `and(succeeded(), …)`; tras fallar el
+  job A, el job B con esa condición propia se ejecutó y el job C sin condición se omitió.
+  En stages, las dos mitades:
   - Con `Build` fallido, un `Deploy` con `condition: eq(variables['Build.SourceBranch'],
     'refs/heads/main')` **se ejecutó y terminó bien** (el run queda failed, pero el despliegue
     se hizo). Con `and(succeeded(), …)`, `Deploy` quedó **skipped**.
@@ -659,8 +669,8 @@ parameters:
 - name: image
   displayName: Pool Image
   type: string
-  default: ubuntu-latest
-  values: [windows-latest, ubuntu-latest]
+  default: ubuntu-24.04
+  values: [windows-2025, ubuntu-24.04]
 - name: runTests
   type: boolean
   default: false
@@ -835,7 +845,9 @@ resources:
     - path: resource.workItemType
       value: Bug
 steps:
-- script: echo ${{ parameters.MiHook.resource.id }}
+- bash: echo "work item $WORK_ITEM_ID"
+  env:   # el payload lo escribe quien dispara el evento: por env: y sin '$', nunca pegado en el script
+    WORK_ITEM_ID: ${{ replace(parameters.MiHook.resource.id, '$', '') }}
 ```
 - El evento se envía con `POST https://dev.azure.com/<org>/_apis/public/distributedtask/webhooks/<WebHookName>?api-version=6.0-preview`;
   el endpoint es **público, sin autenticación**. `<WebHookName>` es el *WebHook Name* de la service connection Incoming WebHook, y el `webhook:` del YAML tiene que coincidir con él. [RES, WEBHOOK]
@@ -924,7 +936,7 @@ steps:
 ### 9.1 Básico
 ```yaml
 - deployment: DeployWeb
-  pool: { vmImage: ubuntu-latest }
+  pool: { vmImage: ubuntu-24.04 }
   environment: smarthotel-dev.bookings   # environment.resource
   strategy:
     runOnce:
@@ -939,9 +951,14 @@ steps:
   hook `deploy`**; `- download: none` para evitarlo o `- download: <alias>` para elegir. En jobs
   normales no se descargan solos. [DEPLOY, RES]
 - ⚠️ **[OBSERVADO]** El environment se crea ya **al crear la definición** cuyo YAML lo nombra
-  (antes del primer run), y nace **sin checks ni permisos configurados**. Un environment de
-  producción se crea antes y a mano, con sus aprobaciones y su Exclusive lock; si lo estrena
-  un YAML, el primer despliegue pasa sin ningún control.
+  (antes del primer run), y nace **sin checks y sin ningún pipeline autorizado**. El primer run
+  se queda esperando en `Checkpoint.Authorization` hasta que alguien autoriza el pipeline, y
+  entonces continúa solo y despliega: no hay aprobación, ni Branch control, ni bloqueo. Un
+  environment de producción se crea antes y a mano, con sus checks; si lo estrena un YAML, el
+  único control es ese permiso, que se concede con un clic.
+- ⚠️ **[OBSERVADO]** Sin `checkout: self`, la carpeta de fuentes de un job `deployment` está
+  vacía: `./deploy.sh` dio «No such file or directory» (código 127). Con `checkout: self`, el
+  repositorio está y el script se ejecuta.
 - `environment: nombre` crea el environment si no existe; `nombre.recurso` registra el historial
   sobre ese recurso y los steps heredan su conexión (p. ej. namespace de Kubernetes). Forma larga:
   `environment: { name, resourceName, resourceType }`. [DEPLOY]
@@ -971,12 +988,13 @@ steps:
   empiezan los checks. Se puede aplazar ("Defer approval"). [CHECKS]
 - **Branch control**: ramas permitidas en formato completo `refs/heads/<rama>`; puede exigir rama
   protegida; si falla, el stage falla. [CHECKS] **[OBSERVADO]**: el stage queda **failed** con
-  «Branch protection check failed», sin ejecutar ningún step, y el mensaje es el mismo si el
-  motivo es que la rama (aunque sea la permitida) no tiene ninguna política. Sobre un variable
-  group declarado en la raíz, el check falla en **todos** los stages; declarado en un stage,
-  solo en ese (`security.md` §2 y §3).
+  «Branch protection check failed», y el mensaje es el mismo si el motivo es que la rama
+  (aunque sea la permitida) no tiene ninguna política. Sobre un variable group declarado en la
+  raíz, falla ya el **primer** stage y los demás se omiten; declarado en un stage, solo falla
+  ese (`security.md` §2 y §3).
 - **[OBSERVADO]** Recurso sin autorizar para el pipeline (variable group, pool): el run no
-  ejecuta nada y queda en `Checkpoint.Authorization`; al autorizarlo, continúa solo.
+  ejecuta nada y queda en `Checkpoint.Authorization`; al autorizarlo (por API en la prueba),
+  el que esperaba continuó solo.
 - **Business hours**: espera a la ventana; si el stage no ha empezado al cerrarse, se reevalúa al
   día siguiente. [CHECKS]
 - **Invoke Azure Function / REST API**: reevaluación periódica ("Time between evaluations"); si no
@@ -996,7 +1014,7 @@ steps:
   `lockBehavior` en un stage crea un lock para ese stage. [CHECKS, PIPESCHEMA]
 
 Hay **dos bloqueos distintos**, y lo que hace cada uno está **[OBSERVADO]** (stage con un job
-de servidor de dos minutos; runs lanzados con segundos de diferencia):
+de servidor que espera uno o dos minutos; runs lanzados con segundos de diferencia):
 
 | Situación | Resultado |
 |---|---|
@@ -1008,15 +1026,27 @@ de servidor de dos minutos; runs lanzados con segundos de diferencia):
 | Dos **pipelines distintos**, ambos con `lockBehavior: sequential` y un job `deployment` sobre el mismo environment, **sin** check | Entran **a la vez**: el bloqueo de stage es de cada pipeline |
 | Lo mismo, con el check Exclusive lock en el environment | El segundo **espera** a que salga el primero |
 | Check Exclusive lock en el environment, **sin** `lockBehavior` en el YAML, tres runs | El intermedio queda cancelado: el check se comporta como `runLatest` |
+| Check Exclusive lock en un **variable group** (no en un environment), dos pipelines distintos con `lockBehavior: sequential` | El segundo **espera**: entra tres segundos después de salir el primero |
+| `lockBehavior: sequential` de stage, y el run antiguo llega cuando el reciente ya salió | **El antiguo despliega igualmente** |
+| Check Exclusive lock en el environment con `sequential`, y el run antiguo llega tarde | **El antiguo despliega igualmente** |
+| Check Exclusive lock en el environment con `runLatest`, y el run antiguo llega tarde | **El antiguo despliega igualmente** |
+
+El check Exclusive lock se puede poner en cualquier recurso protegido, no solo en un environment
+(«on the environment (or another protected resource)», `yaml-schema/stages-stage`): está
+probado en un environment y en un variable group.
 
 Reglas que salen de ahí:
 - `lockBehavior` en el stage que despliega, siempre [LOCK001 del comprobador]. `sequential` si
-  cada run debe desplegarse; `runLatest` solo si desplegar el último incluye lo de los anteriores.
+  cada run debe desplegarse; `runLatest` solo si desplegar el último incluye lo de los anteriores
+  (cancela los runs que esperan y han sido superados por otro posterior de la misma rama; el
+  último que espera entra).
 - Si más de un pipeline despliega en el mismo destino: job `deployment` con `environment:` y el
   check Exclusive lock en ese environment. El `lockBehavior` del YAML no cruza de pipeline.
 - Escribe `lockBehavior` aunque haya check: sin él, el check cancela los runs que esperan.
-- Ningún bloqueo protege del run antiguo que llega tarde: si importa, el propio despliegue
-  compara la versión que va a instalar con la instalada.
+- Ningún bloqueo protege del run antiguo que llega tarde: observado con `runLatest` y con
+  `sequential` de stage, y con el check Exclusive lock (un bloqueo solo ordena a los que
+  coinciden). Si importa, el
+  propio despliegue compara la versión que va a instalar con la instalada.
 
 ### 9.5 Output variables de deployment jobs
 - runOnce: `$[dependencies.<job>.outputs['<job>.<step>.<var>']]`.
