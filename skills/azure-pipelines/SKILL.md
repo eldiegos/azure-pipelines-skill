@@ -22,7 +22,7 @@ compatibility: >
 metadata:
   verified: "2026-11-27"
   sources: >
-    Microsoft Learn (azure/devops/pipelines) y 70 ejecuciones reales en Azure DevOps
+    Microsoft Learn (azure/devops/pipelines) y 73 ejecuciones reales en Azure DevOps
     Services el 27/11/2026 (agente de Microsoft y agente propio Linux)
 ---
 

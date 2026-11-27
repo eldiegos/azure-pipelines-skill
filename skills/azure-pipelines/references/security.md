@@ -6,7 +6,7 @@ access tokens, logging commands, auditing, PATs). Donde Learn no lo dice se marc
 **NO CONFIRMADO** o "criterio propio"; ⚠️ = gotcha. `L:` abrevia
 `https://learn.microsoft.com/azure/devops/pipelines` (`/security/<pagina>`, `/process/...`).
 
-**[OBSERVADO]** = comprobado en ejecuciones reales el 27/11/2026 (70 runs en Azure DevOps
+**[OBSERVADO]** = comprobado en ejecuciones reales el 27/11/2026 (73 runs en Azure DevOps
 Services, agente de Microsoft y un agente propio Linux; el detalle esta en
 `docs/resultados-empiricos-2026-11-27.md` del repositorio de la skill). Una observacion es de
 ese dia, esa organizacion y esa version del agente: confirma o desmiente una afirmacion, no
@@ -541,7 +541,7 @@ El detalle con fuentes esta en `self-hosted-agents.md` §11. Lo esencial:
 | `~/.m2/repository`, cachés npm/pnpm | Si, compartidas | Un `mvn install` de SNAPSHOT contamina a otros pipelines: `verify` salvo necesidad |
 | `_work/_tool` | Si | Solo tool installers con version fijada |
 | `/tmp`, `/var/tmp` | Si (**[OBSERVADO]** en `/tmp`: un fichero de un pipeline seguia alli para otro pipeline distinto), y legible por otros usuarios con umask 022 | No usar |
-| Procesos en segundo plano | **[OBSERVADO]** un `nohup … &` ya no existía al empezar el job siguiente: el agente lo terminó (un agente Linux como servicio; no probado con `setsid`, daemons ni `docker run -d`) | Matarlos igualmente en un step `condition: always()`: no está documentado y un contenedor no es hijo del job |
+| Procesos en segundo plano | **[OBSERVADO]**: el agente termina al acabar el job los que conservan su variable `VSTS_PROCESS_LOOKUP_ID` (`nohup … &`, `setsid …`); uno lanzado sin ella **sobrevivió y seguía vivo en el job de otro pipeline**. No probado con `docker run -d` | Matarlos en un step `condition: always()`: no está documentado, y un contenedor o un servicio no heredan esa variable |
 | `.env` del agente | Si; cada variable de entorno es una capability visible en la UI (se excluyen con `VSO_AGENT_IGNORE`) y llega a todos los jobs | Nunca secretos |
 | `_diag` | Si; trazas HTTP pueden llevar secretos | Permisos 700, no adjuntar a tickets |
 

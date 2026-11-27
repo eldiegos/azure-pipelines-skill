@@ -7,7 +7,7 @@ Pruebas reales para el artículo «Diez decisiones que Azure Pipelines toma por 
 
 - Una organización personal de pruebas, proyecto privado, Azure DevOps Services.
 - Repositorio creado para la prueba: `pruebas-articulo-pipelines` (ramas `main` y `prueba/logs`).
-- Pipelines en la carpeta `\pruebas-articulo`. En total, 42 definiciones y 66 ejecuciones en esta organización, en cuatro tandas, más 4 ejecuciones en un agente propio de otra organización: 70. Las tres primeras tandas y el agente propio suman las 59 que cita el artículo. Primera tanda: 15 definiciones y 31 ejecuciones, entre las 16:10 y las 16:32 UTC.
+- Pipelines en la carpeta `\pruebas-articulo`. En total, 42 definiciones y 66 ejecuciones en esta organización, en cuatro tandas, más 7 ejecuciones en un agente propio de otra organización (4 y, después, 3): 73. Las tres primeras tandas y el agente propio suman las 59 que cita el artículo. Primera tanda: 15 definiciones y 31 ejecuciones, entre las 16:10 y las 16:32 UTC.
 - Agente: el único trabajo paralelo gratuito de Microsoft (`Azure Pipelines 1`). Los jobs de espera usan `pool: server` (tarea `Delay@1`), que no consume agente.
 - Variable group `prod-credentials` con un secreto ficticio `DEPLOY_PASSWORD` (20 caracteres), autorizado pipeline a pipeline.
 - Ajustes del proyecto al empezar: trigger implícito activo (*Disable implied YAML CI trigger* desactivado); token limitado al proyecto en pipelines que no son de release (activado); *Protect access to repositories in YAML pipelines* **desactivado**.
@@ -241,6 +241,21 @@ Un agente propio con Ubuntu 24.04, instalado como servicio en `/opt/azureAgent`,
 
 No se probó con Docker real en este agente, para no tocar su configuración: la persistencia se demostró con ficheros de marca. Tampoco se pudo probar que un pipeline lea los argumentos de un proceso de otro, porque el agente ejecuta un job a la vez y mata los procesos huérfanos.
 
+## Agente propio, segunda tanda (22:45–22:50 UTC)
+
+El mismo agente propio (Ubuntu 24.04.5, agente 5.282.0, instalado como servicio en
+`/opt/azureAgent`). Dos pipelines distintos y tres ejecuciones, con `checkout: none`. Todo lo creado
+se borró al terminar.
+
+| Prueba | Resultado |
+|---|---|
+| Un pipeline deja una marca en las cuatro carpetas de su workspace y se ejecuta otra vez | En `a` (`Build.ArtifactStagingDirectory`) y en `TestResults` (`Common.TestResultsDirectory`) la marca **no está**; en `b` y en `s` **sigue** |
+| `env \| grep VSTS_PROCESS_LOOKUP_ID` dentro de un step | La variable está en el entorno del step |
+| `nohup sleep … &` lanzado por un step; lo busca el job de **otro** pipeline | Ya no existe |
+| `setsid nohup sleep … &` (sesión propia; `ps` lo muestra con su propio identificador de sesión) | Ya no existe |
+| `env -u VSTS_PROCESS_LOOKUP_ID setsid nohup sleep … &` | **Sigue vivo** en el job del otro pipeline. Se eliminó a mano al terminar la prueba |
+| `docker info` | Docker no está instalado en ese agente: la prueba del `docker login` entre pipelines no se pudo hacer |
+
 ## Otras observaciones
 
 - El agente gratuito asigna tres o cuatro trabajos seguidos y luego pasa unos cinco minutos sin asignar ninguno. Una cola de diez jobs de diez segundos tardó veinte minutos.
@@ -250,8 +265,7 @@ No se probó con Docker real en este agente, para no tocar su configuración: la
 ## Sin probar
 
 - Que un pipeline lea con `ps` los argumentos de un proceso de otro pipeline (haría falta un segundo agente en la misma máquina).
-- `docker login` real en un agente propio, y si un proceso lanzado con `setsid` o un contenedor sobreviven al job.
-- Que el agente propio recree las carpetas de artefactos y de resultados de test entre ejecuciones (lo dice la documentación).
+- `docker login` real entre pipelines de un agente propio, y si un contenedor lanzado con `docker run -d` sobrevive al job (el agente propio de las pruebas no tiene Docker).
 - El desfase del cron en los días de cambio de hora.
 - Cancelar una ejecución mientras está en cola (la documentación dice que se cancela entera).
 - El «retirement error» que la documentación anuncia para las tareas retiradas: el 27/11 solo había avisos.
@@ -260,4 +274,4 @@ No se probó con Docker real en este agente, para no tocar su configuración: la
 
 Repositorio `pruebas-articulo-pipelines`, 42 pipelines en `\pruebas-articulo` (los dos programados, desactivados), los grupos `prod-credentials` y `grupo-protegido` con sus checks de rama, `grupo-lock` con su check de bloqueo exclusivo y `grupo-especial`, los *environments* `pruebas-prod` (con check de bloqueo exclusivo) y `pruebas-r1`, y 66 ejecuciones. Todos los secretos son ficticios. La política de rama que se añadió a `main` para una prueba está retirada.
 
-En la organización del agente propio no queda nada: el repositorio, los tres pipelines, su carpeta y la autorización del pool se borraron al terminar, y los ficheros de marca del agente también. Se puede borrar todo sin afectar al resto del proyecto.
+En la organización del agente propio no queda nada, tampoco tras la segunda tanda: los repositorios (también de la papelera), los pipelines, su carpeta y la autorización del pool se borraron al terminar, y los ficheros de marca y los procesos de prueba del agente también. Los permisos del pool quedaron con los mismos 46 pipelines que antes. Se puede borrar todo sin afectar al resto del proyecto.

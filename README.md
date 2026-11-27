@@ -24,7 +24,7 @@ nada, después que funcione y después que sea cómodo.
 
 ## Pruebas reales
 
-Las afirmaciones marcadas como **[OBSERVADO]** salen de 70 ejecuciones en Azure DevOps
+Las afirmaciones marcadas como **[OBSERVADO]** salen de 73 ejecuciones en Azure DevOps
 Services el 27/11/2026, con un agente de Microsoft y un agente propio Linux:
 
 - [`docs/resultados-empiricos-2026-11-27.md`](docs/resultados-empiricos-2026-11-27.md): qué

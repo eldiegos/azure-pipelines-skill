@@ -662,11 +662,12 @@ if ($LASTEXITCODE -ne 0) { Write-Host "##vso[task.logissue type=error]mvn fallo"
 - **Procesos huérfanos / cancelación**: al cancelar, el agente envía SIGINT → (7,5 s)
   SIGTERM → (2,5 s) SIGKILL en Linux; Ctrl+C → Ctrl+Break → `Process.Kill` en Windows;
   ~10 s en total. ⚠️ Procesos en segundo plano lanzados por un step (daemons, `nohup`,
-  Gradle/Maven daemons): Learn no dice que se maten. **[OBSERVADO]**: un `nohup … &`
-  lanzado por un step era visible en `ps` durante el job y ya no existía cuando empezó el
-  job siguiente: el agente lo terminó al acabar el job. Es una observación (un caso, un
-  agente): sigue matándolos explícitamente con `condition: always()`, sobre todo lo que
-  no es hijo del job (`docker run -d`, servicios). [AGENTS]
+  Gradle/Maven daemons): Learn no dice que se maten. **[OBSERVADO]** (agente 5.282.0):
+  al acabar el job, el agente termina los procesos que conservan en su entorno la variable
+  `VSTS_PROCESS_LOOKUP_ID`, también los desligados con `setsid`; uno lanzado **sin** esa
+  variable sobrevivió y seguía vivo en el job de otro pipeline (detalle en §11.4). Mata
+  explícitamente con `condition: always()` lo que no la hereda: contenedores
+  (`docker run -d`), servicios y lo que arranque otro demonio. [AGENTS]
 - Logs propios: `##vso[task.uploadfile]<ruta>` o `PublishPipelineArtifact@1`. [LOGS]
 
 ---
@@ -728,14 +729,14 @@ Microsoft Learn no cubre.
 | Ubicación | ¿Persiste? | Fuente |
 |---|---|---|
 | `_work/<n>/s` (fuentes) y `_work/<n>/b` (binarios) | **Sí**, salvo `workspace.clean` / `checkout.clean` | [AGENTS] [JOBS] |
-| `_work/<n>/a` y `_work/<n>/TestResults` | No: se borran y recrean antes de cada build | [JOBS] |
+| `_work/<n>/a` y `_work/<n>/TestResults` | No: se borran y recrean antes de cada build | [JOBS]. **[OBSERVADO]**: una marca dejada en `a` y en `TestResults` no estaba en la ejecución siguiente del mismo pipeline; la dejada en `b` y en `s` sí (con `checkout: none`) |
 | `_work/_temp` (`Agent.TempDirectory`) | No: *"cleaned after each pipeline job"* | [VARS] |
 | `_work/_tool` (`Agent.ToolsDirectory`) | **Sí** (caché de tool installers) | [VARS] |
 | Fichero de `DownloadSecureFile@1` (en `Agent.TempDirectory`) | No: borrado al acabar el job, *"whether it succeeds, fails, or is canceled"* | [SECFILE] |
 | `.git/config` del repo en `s/` (cambios locales de `git config`, ramas locales) | **Sí**: *"The build pipeline doesn't automatically clean up ... undoing local `git config` changes"* | [GITCMD] |
 | HOME del usuario del agente: `~/.m2`, `~/.npmrc`, `~/.gitconfig`, `~/.git-credentials`, `~/.netrc`, `~/.docker/config.json`, `~/.azure`, `~/.config`, `~/.cache` | **Sí**: el agente no los toca | Learn solo dice que *"machine-level caches and configuration persist from run to run"* [AGENTS]. **[OBSERVADO]**: un fichero de marca escrito por un pipeline en el HOME seguía allí para otro pipeline distinto. Con Docker solo se probó en un agente de Microsoft: un `docker login` real dejó la credencial en `~/.docker/config.json`, y seguía allí en el step siguiente |
 | `/tmp`, `/var/tmp` | **Sí** (hasta reinicio / `systemd-tmpfiles`) | **[OBSERVADO]** en `/tmp`: seguía allí para otro pipeline. `/var/tmp`: **[PRÁCTICA GENERAL, no doc de MS]** |
-| Procesos lanzados en segundo plano por un step | **No** en la prueba: el agente los terminó al acabar el job (ver 11.4) | **[OBSERVADO]** con `nohup … &`; sin documentar |
+| Procesos lanzados en segundo plano por un step | **No**, si conservan `VSTS_PROCESS_LOOKUP_ID` en su entorno (`nohup … &`, `setsid …`); **sí**, si se lanzan sin ella (ver 11.4) | **[OBSERVADO]**; sin documentar |
 
 - **[OBSERVADO]** Las filas de `_work/_temp` y `_work/<n>`: lo que un pipeline dejó en
   `Agent.TempDirectory` no estaba para el pipeline siguiente; lo que dejó en su `_work/<n>`
@@ -870,11 +871,21 @@ curl --fail -H @"$tmpdir/header" https://interno/...   # cabecera desde fichero,
   [https://learn.microsoft.com/azure/devops/pipelines/troubleshooting/troubleshooting#common-issues].
   Si el agente mata el **árbol completo** o los procesos desacoplados (`nohup`, `setsid`,
   daemons de Gradle/Maven, `docker run -d`) al final del job: no está en Learn.
-  **[OBSERVADO]** que sí terminó un `nohup … &` (ya no existía en el job siguiente); no se
-  probó con `setsid`, con daemons ni con contenedores, que no son hijos del job.
-  (El repo del agente en GitHub describe una limpieza de procesos basada en la variable
-  `VSTS_PROCESS_LOOKUP_ID` y una variable `process.clean`; no está en Learn y no lo he
-  verificado aquí.) Práctica: matar explícitamente en un step `condition: always()`, y
+  **[OBSERVADO]** en el agente 5.282.0 (Ubuntu 24.04), tres procesos lanzados por un step y
+  comprobados desde el job de **otro** pipeline:
+
+  | Cómo se lanzó | En el job siguiente |
+  |---|---|
+  | `nohup sleep … &` | Ya no existe |
+  | `setsid nohup sleep … &` (sesión propia) | Ya no existe |
+  | `env -u VSTS_PROCESS_LOOKUP_ID setsid nohup sleep … &` | **Sigue vivo** |
+
+  El step tiene `VSTS_PROCESS_LOOKUP_ID` en su entorno y el agente localiza por ella lo que
+  debe terminar: desligarse del terminal o de la sesión no basta para sobrevivir, pero perder
+  la variable sí. Coincide con lo que describe el repo del agente en GitHub (limpieza por
+  `VSTS_PROCESS_LOOKUP_ID`, variable `process.clean`); no está en Learn. No se probó con
+  contenedores (el agente de la prueba no tenía Docker): un `docker run -d` lo arranca el
+  demonio de Docker, que no hereda el entorno del step. Práctica: matar explícitamente en un step `condition: always()`, y
   poner el servicio en un cgroup (systemd `KillMode=control-group` mata todo al parar el
   servicio, no al acabar cada job) — **[PRÁCTICA GENERAL, no doc de MS]**.
 - **Contenedores para aislar**: container jobs ejecutan los steps dentro de un contenedor
