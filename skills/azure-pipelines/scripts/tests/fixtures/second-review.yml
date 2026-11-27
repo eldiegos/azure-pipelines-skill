@@ -1,0 +1,54 @@
+# Casos de la segunda revision: cada comentario dice que se espera
+trigger: none
+stages:
+  - stage: predeploy                       # LOCK001: la raiz 'deploy' pegada a otra palabra
+    jobs:
+      - deployment: K8s                    # POOL002 aviso: un recurso Kubernetes no ejecuta los steps
+        timeoutInMinutes: 5
+        environment: smarthotel-dev.bookings
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - bash: echo hola
+                  displayName: "🚀 Desplegar"
+      - deployment: Vm                     # sin aviso: los steps corren en la VM
+        timeoutInMinutes: 5
+        environment:
+          name: prod
+          resourceType: virtualMachine
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - bash: echo hola
+                  displayName: "🚀 Desplegar"
+  - stage: Imagen
+    lockBehavior: sequential
+    pool:
+      name: Azure Pipelines                # sin nota: la imagen la fija el demand ImageOverride
+      demands:
+        - ImageOverride -equals ubuntu-24.04
+    jobs:
+      - job: Tareas
+        timeoutInMinutes: 5
+        steps:
+          - task: CopyFiles@1.1.4          # TASK002: version completa de una major retirada
+            displayName: "📦 Copiar"
+          - task: NuGetRestore@1           # TASK002: en la lista de retirada
+            displayName: "📦 Restaurar"
+          - bash: |
+              # set -e pendiente
+              echo uno
+              echo dos
+            displayName: "✅ Comentario no cuenta"   # BASH001
+          - bash: |
+              echo "##VSO[task.setvariable variable=nofija]x"
+              echo dos
+              set -e
+            displayName: "✅ Mayusculas no fijan"
+      - job: Otro
+        timeoutInMinutes: 5
+        steps:
+          - bash: echo "$(nofija)"         # sin OUT002: '##VSO[' no fija la variable
+            displayName: "✅ Leer"

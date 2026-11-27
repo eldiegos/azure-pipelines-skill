@@ -670,7 +670,7 @@ DEPRECATED_TASKS = {
     "azurepowershell@1": "AzurePowerShell@5", "dotnetcorecli@0": "DotNetCoreCLI@2",
     "dotnetcorecli@1": "DotNetCoreCLI@2", "dotnetcoreinstaller@0": "UseDotNet@2",
     "dotnetcoreinstaller@1": "UseDotNet@2", "gradle@1": "Gradle@4", "nuget@0": "NuGetCommand@2",
-    "nugetinstaller@0": "NuGetToolInstaller@1 y NuGetCommand@2", "githubrelease@0": "GitHubRelease@1",
+    "nugetinstaller@0": "NuGetToolInstaller@1 y NuGetCommand@2", "nugetrestore@1": "NuGetCommand@2", "githubrelease@0": "GitHubRelease@1",
     "publishsymbols@1": "PublishSymbols@2",
 }
 
@@ -688,7 +688,8 @@ ARGV_SECRET = re.compile(
 
 # Una condition sin ninguna de estas ya no comprueba como acabo lo anterior
 STATUS_FN = re.compile(r"\b(succeeded|failed|always|canceled|succeededOrFailed)\s*\(|\.result\b", re.I)
-SETVAR = re.compile(r"##vso\[task\.setvariable\s+[^\]]*?variable=([A-Za-z_][\w.]*)", re.I)
+# Sin re.I: el agente no interpreto '##VSO[' ni '##Vso[Task.SetVariable' en las pruebas
+SETVAR = re.compile(r"##vso\[task\.setvariable\s+[^\]]*?variable=([A-Za-z_][\w.]*)")
 DEPLOY_WORDS = {"DEPLOY", "DEPLOYMENT", "DESPLIEGUE", "DESPLEGAR", "RELEASE", "PROD", "PRO",
                 "PRODUCCION", "PRODUCTION"}
 # Funciones cuyo resultado no es el texto del parametro: un valor de env: asi no lleva macro
@@ -700,7 +701,9 @@ SHELL_COMMANDS = {"date", "pwd", "whoami", "hostname", "id", "uname", "basename"
 
 
 def is_deploy_name(name: str) -> bool:
-    return bool(DEPLOY_WORDS & set(name_parts(name)))
+    """Por palabras ('Deploy_PRO', 'ReleaseProd') o por la raiz 'deploy'/'despleg'/'desplieg' pegada
+    a otra ('predeploy', 'deployprod'); 'Reproducir' o 'Producto' no son despliegues."""
+    return bool(DEPLOY_WORDS & set(name_parts(name))) or bool(re.search(r"deploy|desplieg|despleg", name, re.I))
 ERREXIT = re.compile(r"\bset\s+-[a-zA-Z]*e[a-zA-Z]*\b|\bset\s+-o\s+errexit\b")
 TPL_EXPR = re.compile(r"\$\{\{(.*?)\}\}")
 
@@ -1071,13 +1074,13 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
                 "tarda de verdad + margen, para que un cuelgue no retenga el agente.")
         if j.pool is None and not template:
             envn = j.node.get("environment")
-            vm = (isinstance(envn, dict) and (envn.get("resourceType") or envn.get("resourceName"))) or \
-                (isinstance(envn, str) and "." in envn and "$" not in envn)
-            if not vm:                       # con un recurso VM los steps corren en la VM, sin pool
+            vm = isinstance(envn, dict) and str(envn.get("resourceType", "")).lower() == "virtualmachine"
+            if not vm:                       # solo con un recurso VM los steps corren en la VM, sin pool
                 no_pool.append(j)
         img = info["image"] or ""
         pline = line_of(j.pool, jline)
-        if info["kind"] == "hosted" and not img and pline not in latest_seen:
+        override = any(d.strip().lower().startswith("imageoverride") for d in info["demands"])
+        if info["kind"] == "hosted" and not img and not override and pline not in latest_seen:
             latest_seen.add(pline)
             add(pline, "info", "POOL002",
                 "Pool de Microsoft sin 'vmImage': se usa la imagen por defecto ('ubuntu-latest' segun "
@@ -1087,7 +1090,7 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
             latest_seen.add(pline)
             add(pline, "info", "POOL002",
                 f"vmImage '{img}' es una etiqueta movil: Microsoft la pasa a la version siguiente del "
-                "sistema de forma gradual y sin tocar tu YAML (el 27/11/2026 'ubuntu-latest' ya era Ubuntu 26 "
+                "sistema sin tocar tu YAML (el 27/11/2026 'ubuntu-latest' ya era Ubuntu 26 "
                 "mientras la tabla de Learn decia 24.04). Fija el sistema (ubuntu-24.04, windows-2025...) y "
                 "decide tu cuando saltar; las herramientas preinstaladas cambian igualmente: fijalas aparte.")
         if pp and pp.get("exigeDemandDeAgente") and pp.get("agente") and not info["agent"]:
@@ -1118,19 +1121,20 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
             task = s.get("task")
             if isinstance(task, str):
                 tl = task.lower()
+                tk = re.sub(r"^([^@]+@\d+)\..*$", r"\1", tl)     # CopyFiles@1.1.4 -> copyfiles@1
                 if "@" not in task:
                     add(sline, "error", "TASK001", f"Tarea '{task}' sin version mayor (@N).")
-                elif tl in DEPRECATED_TASKS:
-                    if tl in DEPRECATED_ONLY:
+                elif tk in DEPRECATED_TASKS:
+                    if tk in DEPRECATED_ONLY:
                         add(sline, "warning", "TASK002",
                             f"'{task}' es una version antigua u obsoleta (no esta en la lista de retirada "
-                            f"del 24/11/2026): usa {DEPRECATED_TASKS[tl]}.")
+                            f"del 24/11/2026): usa {DEPRECATED_TASKS[tk]}.")
                     else:
                         add(sline, "warning", "TASK002",
                             f"'{task}' esta retirada desde el 24/11/2026 (sin soporte ni parches): por ahora "
-                            "se ejecuta sin fallar (Learn anuncia un error de retirada que no falla el run; el "
-                            "27/11/2026 solo se veian avisos), pero se elimina el 15/03/2027 y ese dia el run "
-                            f"fallara. Usa {DEPRECATED_TASKS[tl]}.")
+                            "se ejecuta sin fallar (Learn anuncia un error de retirada que no falla el run; en "
+                            "las cuatro tareas probadas el 27/11/2026 solo habia avisos), pero se elimina el "
+                            f"15/03/2027 y ese dia el run fallara. Usa {DEPRECATED_TASKS[tk]}.")
                 if tl.startswith("manualvalidation@") and env != "SERVER":
                     add(sline, "error", "MV001", "ManualValidation solo funciona en un job agentless ('pool: server').")
 
@@ -1158,9 +1162,10 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
             if bash_body is None and isinstance(task, str) and task.lower().startswith("bash@") \
                     and isinstance(s.get("inputs"), dict):
                 bash_body = s["inputs"].get("script")
-            if isinstance(bash_body, str) and not ERREXIT.search(bash_body):
-                cmds = [c for _, c in body_lines(bash_body) if strip_sh_comment(c).strip()]
-                if len(cmds) > 1:
+            if isinstance(bash_body, str):
+                cmds = [strip_sh_comment(c) for _, c in body_lines(bash_body)]
+                cmds = [c for c in cmds if c.strip()]            # sin comentarios: '# set -e' no cuenta
+                if len(cmds) > 1 and not ERREXIT.search("\n".join(cmds)):
                     add(line_of(bash_body, sline), "info", "BASH001",
                         "Script bash de varias lineas sin 'set -e': la tarea ejecuta 'bash <fichero>' sin "
                         "opciones, bash sigue tras un comando fallido y el step solo falla si el script "
@@ -1331,7 +1336,8 @@ def check_file(path: Path, profile: dict | None = None, names: list | None = Non
         add(line_of(no_pool[0].node), "warning", "POOL002",
             f"Sin 'pool' en ningun nivel ({nombres}): el job va al pool por defecto de la definicion; en las "
             "pruebas del 27/11/2026 fue un agente de Microsoft con la imagen de 'ubuntu-latest' (Ubuntu 26, "
-            "no la 24.04 que decia Learn). Declara el pool: 'vmImage' con version o el pool propio.")
+            "no la 24.04 que decia Learn). Declara el pool: 'vmImage' con version o el pool propio. (Un "
+            "deployment sobre un recurso VM del environment no lo necesita: sus steps corren en la VM.)")
     return f
 
 

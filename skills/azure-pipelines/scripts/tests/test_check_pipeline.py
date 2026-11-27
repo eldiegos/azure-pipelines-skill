@@ -451,3 +451,38 @@ class EdgeCases(unittest.TestCase):
     def test_pool(self):
         # pool de Microsoft sin vmImage: nota; pool propio en la raiz y 'pool: server': nada
         self.assertEqual([(f.line, f.severity) for f in self.found if f.rule == "POOL002"], [(75, "info")])
+
+
+class SecondReview(unittest.TestCase):
+    """Huecos y falsos positivos que encontro la segunda revision independiente."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.found = cp.check_file(FIX / "second-review.yml", None)
+
+    def lines(self, rule, sev=None):
+        return sorted(f.line for f in self.found if f.rule == rule and (sev is None or f.severity == sev))
+
+    def test_only_a_vm_resource_runs_without_pool(self):
+        msg = [f.message for f in self.found if f.rule == "POOL002" and f.severity == "warning"]
+        self.assertEqual(len(msg), 1, msg)
+        self.assertIn("(K8s)", msg[0])                    # el de Kubernetes si; el de VM no
+
+    def test_image_override_demand_fixes_the_image(self):
+        self.assertEqual(self.lines("POOL002", "info"), [])
+
+    def test_deploy_root_inside_another_word(self):
+        self.assertEqual(self.lines("LOCK001"), [4])
+        for n in ("predeploy", "deployprod", "Despliega", "Deploy_PRO"):
+            self.assertTrue(cp.is_deploy_name(n), n)
+        for n in ("Reproducir", "Producto", "Build"):
+            self.assertFalse(cp.is_deploy_name(n), n)
+
+    def test_retired_task_with_full_version_and_nuget_restore(self):
+        self.assertEqual(self.lines("TASK002"), [36, 38])
+
+    def test_commented_set_e_does_not_count(self):
+        self.assertEqual(self.lines("BASH001"), [40])
+
+    def test_uppercase_vso_does_not_set_a_variable(self):
+        self.assertEqual(self.lines("OUT002"), [])

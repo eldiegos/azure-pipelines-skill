@@ -74,7 +74,7 @@ stages:
         pool:
           name: Azure Pipelines                                  # POOL002 info: hosted sin vmImage
         steps:
-          - bash: echo "$(version) $(date)"                      # version declarada; date -> OUT002 (falso positivo conocido)
+          - bash: echo "$(version) $(date)"                      # version declarada; date es un comando de shell: no se senala
       - deployment: C2
         timeoutInMinutes: 5
         pool: server

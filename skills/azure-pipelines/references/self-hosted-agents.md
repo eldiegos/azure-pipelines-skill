@@ -13,9 +13,10 @@ Para escribir un pipeline bastan 2, 4, 6, 10 y 11; 1, 3, 5 y 8 son de quien admi
 
 Leyenda: ⚠️ = gotcha. **[NO CONFIRMADO]** = lo que no aparece en la documentación de
 Learn consultada; se indica para no inventarlo.
-**[OBSERVADO]** = comprobado en ejecuciones reales el 27/11/2026 (detalle en `docs/resultados-empiricos-2026-11-27.md` del repositorio de la skill). Es de ese día, esa organización y esa versión del agente: confirma o desmiente, no sustituye a la documentación. El agente propio de la prueba: Ubuntu 24.04, instalado como servicio, tres
-pipelines distintos ejecutados uno tras otro. Las pruebas de secretos, `ps` y Docker se
-hicieron en agentes de Microsoft.
+**[OBSERVADO]** = comprobado en ejecuciones reales el 27/11/2026 (detalle en `docs/resultados-empiricos-2026-11-27.md` del repositorio de la skill). Es de ese día, esa organización y esa versión del agente: confirma o desmiente, no sustituye a la documentación. El agente propio de las pruebas: Ubuntu 24.04, agente
+5.282.0, instalado como servicio; dos tandas (tres pipelines distintos uno tras otro, y después
+dos pipelines y tres ejecuciones). Las pruebas con un secreto real del variable group y con
+Docker se hicieron en agentes de Microsoft.
 
 URLs base usadas (todas con `?view=azure-devops` o `?view=azure-pipelines`):
 

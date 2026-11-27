@@ -992,9 +992,10 @@ steps:
   (aunque sea la permitida) no tiene ninguna política. Sobre un variable group declarado en la
   raíz, falla ya el **primer** stage y los demás se omiten; declarado en un stage, solo falla
   ese (`security.md` §2 y §3).
-- **[OBSERVADO]** Recurso sin autorizar para el pipeline (variable group, pool): el run no
-  ejecuta nada y queda en `Checkpoint.Authorization`; al autorizarlo (por API en la prueba),
-  el que esperaba continuó solo.
+- **[OBSERVADO]** Recurso sin autorizar para el pipeline: el run (o el stage que usa el
+  recurso) queda esperando en `Checkpoint.Authorization`. Con un variable group y con un
+  environment, al autorizar el pipeline por la API de permisos lo que esperaba continuó solo;
+  con un pool solo consta que no arranca hasta que se autoriza.
 - **Business hours**: espera a la ventana; si el stage no ha empezado al cerrarse, se reevalúa al
   día siguiente. [CHECKS]
 - **Invoke Azure Function / REST API**: reevaluación periódica ("Time between evaluations"); si no
@@ -1045,7 +1046,10 @@ Reglas que salen de ahí:
 - Escribe `lockBehavior` aunque haya check: sin él, el check cancela los runs que esperan.
 - Ningún bloqueo protege del run antiguo que llega tarde: observado con `runLatest` y con
   `sequential` de stage, y con el check Exclusive lock (un bloqueo solo ordena a los que
-  coinciden). Si importa, el
+  coinciden).
+- La restricción de rama de `runLatest` es del bloqueo de stage («it only cancels `runLatest`
+  builds for the same branch», `yaml-schema/stages-stage`). Con el check Exclusive lock no se
+  probó qué ocurre entre ramas. Si importa, el
   propio despliegue compara la versión que va a instalar con la instalada.
 
 ### 9.5 Output variables de deployment jobs

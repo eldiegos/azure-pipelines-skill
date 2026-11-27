@@ -7,7 +7,7 @@ Pruebas reales para el artículo «Diez decisiones que Azure Pipelines toma por 
 
 - Una organización personal de pruebas, proyecto privado, Azure DevOps Services.
 - Repositorio creado para la prueba: `pruebas-articulo-pipelines` (ramas `main` y `prueba/logs`).
-- Pipelines en la carpeta `\pruebas-articulo`. En total, 42 definiciones y 66 ejecuciones en esta organización, en cuatro tandas, más 7 ejecuciones en un agente propio de otra organización (4 y, después, 3): 73. Las tres primeras tandas y el agente propio suman las 59 que cita el artículo. Primera tanda: 15 definiciones y 31 ejecuciones, entre las 16:10 y las 16:32 UTC.
+- Pipelines en la carpeta `\pruebas-articulo`. En total, 42 definiciones y 66 ejecuciones en esta organización, en cuatro tandas, más 7 ejecuciones en un agente propio de otra organización (4 y, después, 3): 73. Las tres primeras tandas y la primera del agente propio suman 59. Definiciones por tanda: 20, 6, 8 y 8. Primera tanda: 31 ejecuciones, entre las 16:10 y las 16:32 UTC.
 - Agente: el único trabajo paralelo gratuito de Microsoft (`Azure Pipelines 1`). Los jobs de espera usan `pool: server` (tarea `Delay@1`), que no consume agente.
 - Variable group `prod-credentials` con un secreto ficticio `DEPLOY_PASSWORD` (20 caracteres), autorizado pipeline a pipeline.
 - Ajustes del proyecto al empezar: trigger implícito activo (*Disable implied YAML CI trigger* desactivado); token limitado al proyecto en pipelines que no son de release (activado); *Protect access to repositories in YAML pipelines* **desactivado**.
@@ -32,7 +32,7 @@ Las horas de ejecución coinciden con el cron leído en UTC.
 | Prueba | Resultado |
 |---|---|
 | Grupo solo en `Deploy`; un paso de `Build` usa `$(DEPLOY_PASSWORD)` (`p3`) | La macro no se sustituye. Log: `DEPLOY_PASSWORD: command not found`; el paso recibe `deploy:` y **termina en verde** (código 0) |
-| Grupo en la raíz + check *Branch control* (`refs/heads/main`) + ejecución desde `prueba/logs` (`p5a`, y también `p1-inicial`) | **Falla `Build`** («Branch protection check failed») y `Deploy` se omite. El check se evalúa en todos los stages |
+| Grupo en la raíz + check *Branch control* (`refs/heads/main`) + ejecución desde `prueba/logs` (`p5a`, y también `p1-inicial`) | **Falla `Build`** («Branch protection check failed») y `Deploy` se omite. El check actúa ya en `Build`, que no usa ningún secreto |
 | Grupo solo en `Deploy` + el mismo check + rama `prueba/logs` (`p5b`) | `Build` termina bien; **falla `Deploy`** con el mismo mensaje |
 | El mismo pipeline desde `main` | Pasa el check y termina bien |
 
@@ -168,7 +168,7 @@ espacio, `@`, `"`, `/`, `&` y `+`) y un *environment* `pruebas-r1`.
 | Job `deployment` **sin** `checkout: self` que ejecuta `./deploy.sh` | La carpeta de fuentes está vacía: «./deploy.sh: No such file or directory», código 127 |
 | El mismo job **con** `checkout: self` | El repositorio está (`.git README.md VERSION deploy.sh …`) y el script se ejecuta, código 0 |
 | Parámetro libre con valor `$(DEPLOY_PASSWORD)` por `env:` en un job que **no** carga el grupo | Llega el texto literal `$(DEPLOY_PASSWORD)` (18 caracteres): la macro no se expande |
-| `echo "##VSO[task.setvariable variable=mayus]…"` y `echo "##Vso[Task.SetVariable Variable=mixto]…"` | No se interpretan: se imprimen tal cual y la variable no existe en el paso siguiente (`$(mayus)`, `$(mixto)` sin resolver). La forma en minúsculas sí fija la variable |
+| `echo "##VSO[task.setvariable variable=mayus]…"` y `echo "##Vso[Task.SetVariable Variable=mixto]…"` | No se interpretan: se imprimen tal cual y la variable no existe en el paso siguiente (mapeadas por `env:`, llegan los textos literales `$(mayus)` y `$(mixto)`). La forma en minúsculas sí fija la variable |
 | Secreto mapeado por `env:`; `grep` del secreto en `$AGENT_TEMPDIRECTORY/*.sh` | 0 ficheros de 4: el script temporal no contiene el secreto |
 | Step que escribe en stderr, sin `failOnStderr` | Termina bien |
 | El mismo con `failOnStderr: true` | Falla: «Bash wrote one or more lines to the standard error stream.» |
@@ -186,8 +186,10 @@ La API de tareas (`distributedtask/tasks/{id}?allversions=true`) listaba 34 vers
 
 ### Enmascarado de variantes de un secreto
 
-Con `DEPLOY_PASSWORD` (20 caracteres alfanuméricos y guiones) y con el secreto de caracteres
-especiales:
+Con dos secretos. Las filas del valor exacto, el texto mayor, el hexadecimal, el invertido, las
+mayúsculas y el espaciado son de `DEPLOY_PASSWORD` (20 caracteres alfanuméricos y guiones). Las de
+base64, URL-encode, JSON, HTML y `printf '%q'` son del secreto de caracteres especiales; con el
+primero, el URL-encode y el JSON son idénticos al valor y salieron como `***`.
 
 | Lo que se imprime | En el log |
 |---|---|
@@ -236,10 +238,10 @@ Un agente propio con Ubuntu 24.04, instalado como servicio en `/opt/azureAgent`,
 | Lo mismo en `Agent.TempDirectory` (`_work/_temp`) | No está: se limpió al acabar el job |
 | El segundo pipeline busca la carpeta de trabajo del primero (`_work/<n>/…`) | La ve y puede leerla |
 | El primer pipeline se ejecuta otra vez y busca lo que dejó en su carpeta de trabajo | **Sigue ahí** |
-| Proceso lanzado en segundo plano con `nohup … &`, con una clave ficticia en sus argumentos | Durante el job se ve en `ps`. Al acabar el job **ya no existe**: el siguiente pipeline no lo encuentra. El agente termina los procesos que deja un job |
+| Proceso lanzado en segundo plano con `nohup … &`, con una clave ficticia en sus argumentos | Durante el job se ve en `ps`. Al acabar el job **ya no existe**: el siguiente pipeline no lo encuentra. El agente terminó ese proceso (el caso que sobrevive está en la segunda tanda) |
 | Un pipeline nuevo que nombra el pool | No arranca hasta que se autoriza ese pipeline en el pool (`Checkpoint.Authorization`) |
 
-No se probó con Docker real en este agente, para no tocar su configuración: la persistencia se demostró con ficheros de marca. Tampoco se pudo probar que un pipeline lea los argumentos de un proceso de otro, porque el agente ejecuta un job a la vez y mata los procesos huérfanos.
+No se probó con Docker real en este agente, para no tocar su configuración: la persistencia se demostró con ficheros de marca. En esta tanda no se pudo probar que un pipeline lea los argumentos de un proceso de otro, porque el agente ejecuta un job a la vez y terminó el proceso de prueba.
 
 ## Agente propio, segunda tanda (22:45–22:50 UTC)
 
@@ -264,7 +266,7 @@ se borró al terminar.
 
 ## Sin probar
 
-- Que un pipeline lea con `ps` los argumentos de un proceso de otro pipeline (haría falta un segundo agente en la misma máquina).
+- Que un pipeline lea con `ps` un secreto en los argumentos de un proceso de otro pipeline. En la segunda tanda del agente propio, el proceso superviviente sí se encontró desde otro pipeline por sus argumentos, pero no llevaba ningún secreto.
 - `docker login` real entre pipelines de un agente propio, y si un contenedor lanzado con `docker run -d` sobrevive al job (el agente propio de las pruebas no tiene Docker).
 - El desfase del cron en los días de cambio de hora.
 - Cancelar una ejecución mientras está en cola (la documentación dice que se cancela entera).

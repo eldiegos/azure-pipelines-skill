@@ -21,6 +21,14 @@ Diferencias respecto a la propuesta original:
 - Reglas añadidas que no estaban propuestas: `BASH001` (bash de varias líneas sin `set -e`) y
   el mensaje de `TASK002`, que ahora distingue tarea retirada de tarea obsoleta.
 
+Dos puntos de la lista original quedaron matizados por pruebas posteriores:
+
+- Donde dice que un check *Branch control* con el grupo en la raíz hace fallar «todos» los stages:
+  lo observado es que falla el primero y los demás se omiten.
+- Donde dice que se observó «lo contrario» de que los procesos en segundo plano pueden sobrevivir:
+  el agente termina los que conservan su variable `VSTS_PROCESS_LOOKUP_ID`, pero uno lanzado sin
+  ella sobrevivió y seguía vivo en el job de otro pipeline.
+
 Lo que sigue es la lista original, que queda como registro.
 
 ## 1. Afirmaciones marcadas «NO CONFIRMADO» que ya se pueden confirmar
