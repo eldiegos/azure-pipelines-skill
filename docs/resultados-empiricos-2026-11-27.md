@@ -1,6 +1,6 @@
 # Resultados empíricos en Azure DevOps (2026-11-27)
 
-Pruebas reales para el artículo «Buenas prácticas en Azure Pipelines: diez decisiones que debes escribir tú» y para la skill
+Pruebas reales para el artículo «Buenas prácticas en Azure Pipelines: diez decisiones que no debes dejar al valor por defecto» y para la skill
 `azure-pipelines`. Todo lo de este fichero se observó en ejecuciones reales; nada es deducción.
 
 ## Entorno
