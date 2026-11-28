@@ -762,6 +762,13 @@ schedules:
 ```
 - ⚠️ **Cron en UTC y sin horario de verano**: para una hora local fija hacen falta dos crons por
   meses (como arriba, para una zona UTC+1/UTC+2; el cambio de hora cae a final de marzo y de octubre, así que esos últimos días quedan una hora desplazados). [SCHED]
+  **[OBSERVADO]** el 28/11/2026 (invierno, Madrid en UTC+1): `cron: "48 15 * * *"` lanzó la
+  ejecución a las 15:48 UTC (16:48 en Madrid), con el mismo YAML en un agente de Microsoft (máquina
+  en `Etc/UTC`, en cola a las 15:48:05) y en un agente propio (máquina en `Europe/Madrid`, en cola a
+  las 15:48:24). La hora no depende del agente ni de su zona horaria: planifica el servicio. Un
+  segundo horario `48 16`, lo que escribiría quien pensara en hora local, no se lanzó a las 16:48 de
+  Madrid. `Build.Reason` vale `Schedule` y `Build.CronSchedule.DisplayName` trae el nombre del
+  horario que la lanzó.
 - Formato `mm HH DD MM DW`; días 0–6 desde domingo, nombres en inglés (`Mon`, `Sun`); rangos,
   listas e intervalos (`*/6`, `1-5/2`). Pasar a UTC puede cambiar el día de la semana. [SCHED]
 - ⚠️ `always` default **false**: solo corre si hubo cambios desde el último run programado

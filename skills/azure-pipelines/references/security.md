@@ -6,7 +6,7 @@ access tokens, logging commands, auditing, PATs). Donde Learn no lo dice se marc
 **NO CONFIRMADO** o "criterio propio"; ⚠️ = gotcha. `L:` abrevia
 `https://learn.microsoft.com/azure/devops/pipelines` (`/security/<pagina>`, `/process/...`).
 
-**[OBSERVADO]** = comprobado en ejecuciones reales el 27/11/2026 (73 runs en Azure DevOps
+**[OBSERVADO]** = comprobado en ejecuciones reales el 27/11/2026 (75 runs en Azure DevOps
 Services, agente de Microsoft y un agente propio Linux; el detalle esta en
 `docs/resultados-empiricos-2026-11-27.md` del repositorio de la skill). Una observacion es de
 ese dia, esa organizacion y esa version del agente: confirma o desmiente una afirmacion, no

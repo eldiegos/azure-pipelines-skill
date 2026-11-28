@@ -7,7 +7,7 @@ Pruebas reales para el artículo «Buenas prácticas en Azure Pipelines: diez de
 
 - Una organización personal de pruebas, proyecto privado, Azure DevOps Services.
 - Repositorio creado para la prueba: `pruebas-articulo-pipelines` (ramas `main` y `prueba/logs`).
-- Pipelines en la carpeta `\pruebas-articulo`. En total, 42 definiciones y 66 ejecuciones en esta organización, en cuatro tandas, más 7 ejecuciones en un agente propio de otra organización (4 y, después, 3): 73. Las tres primeras tandas y la primera del agente propio suman 59. Definiciones por tanda: 20, 6, 8 y 8. Primera tanda: 31 ejecuciones, entre las 16:10 y las 16:32 UTC.
+- Pipelines en la carpeta `\pruebas-articulo`. En total, 43 definiciones y 67 ejecuciones en esta organización, en cuatro tandas y una prueba de cron, más 8 ejecuciones en un agente propio de otra organización (4, 3 y 1): 75. Las tres primeras tandas y la primera del agente propio suman 59. Definiciones por tanda: 20, 6, 8 y 8, más una de la prueba de cron. Primera tanda: 31 ejecuciones, entre las 16:10 y las 16:32 UTC.
 - Agente: el único trabajo paralelo gratuito de Microsoft (`Azure Pipelines 1`). Los jobs de espera usan `pool: server` (tarea `Delay@1`), que no consume agente.
 - Variable group `prod-credentials` con un secreto ficticio `DEPLOY_PASSWORD` (20 caracteres), autorizado pipeline a pipeline.
 - Ajustes del proyecto al empezar: trigger implícito activo (*Disable implied YAML CI trigger* desactivado); token limitado al proyecto en pipelines que no son de release (activado); *Protect access to repositories in YAML pipelines* **desactivado**.
@@ -258,6 +258,46 @@ se borró al terminar.
 | `env -u VSTS_PROCESS_LOOKUP_ID setsid nohup sleep … &` | **Sigue vivo** en el job del otro pipeline. Se eliminó a mano al terminar la prueba |
 | `docker info` | Docker no está instalado en ese agente: la prueba del `docker login` entre pipelines no se pudo hacer |
 
+## Cron en UTC, en agente de Microsoft y en agente propio (28/11/2026, 15:42–15:49 UTC)
+
+El mismo YAML en dos definiciones, creadas a las 15:42 UTC: una con `vmImage: ubuntu-24.04` y otra en
+el agente propio. Dos horarios, los dos con `always: true`: `cron: "48 15 * * *"` y
+`cron: "48 16 * * *"`. El navegador desde el que se lanzó la prueba estaba en la zona `Europe/Madrid`
+(UTC+1 ese día: horario de invierno).
+
+| | Agente de Microsoft | Agente propio |
+|---|---|---|
+| Ejecuciones antes de las 15:48 UTC (consultado a las 15:42, 15:45 y 15:47) | Ninguna | Ninguna |
+| Ejecución lanzada | Sí, motivo `schedule` (`Build.Reason` = `Schedule`) | Sí, motivo `schedule` |
+| Entrada en cola (UTC) | 15:48:05 | 15:48:24 |
+| `Build.CronSchedule.DisplayName` | El del horario `48 15` | El del horario `48 15` |
+| Zona horaria de la máquina | `Etc/UTC` | `Europe/Madrid` |
+| Reloj del agente, hora local | 15:48:18 UTC | 16:48:45 CET (UTC+0100) |
+| Reloj del agente, hora UTC | 15:48:18 | 15:48:45 |
+| `System.PipelineStartTime` | `2026-11-28 16:48:13+01:00` | `2026-11-28 16:48:27+01:00` |
+
+Lo que se observa:
+
+- El `cron` se interpreta en UTC: `48 15` lanzó las dos ejecuciones a las 15:48 UTC, que eran las
+  16:48 en Madrid.
+- No depende del agente: se lanzó a la misma hora UTC en una máquina con zona `Etc/UTC` y en otra con
+  zona `Europe/Madrid`. La planificación la hace el servicio, no el agente.
+- El horario `48 16`, que es lo que escribiría quien pensara en las 16:48 de Madrid, **no** se lanzó a
+  las 16:48 de Madrid. No se esperó a las 16:48 UTC para verlo lanzarse: las definiciones se
+  desactivaron o borraron antes.
+- `System.PipelineStartTime` muestra la hora con desfase `+01:00` en las dos organizaciones, también
+  en el agente cuya máquina está en UTC: esa variable no usa la zona del agente.
+
+Coincide con la documentación (`process/scheduled-triggers`): «The time zone for cron schedules is
+UTC.» y «The UTC time zones in YAML scheduled triggers don't account for daylight saving time.» La
+página no dice en ningún sitio que la hora dependa del agente, del pool o de la zona horaria de la
+máquina; lo único que menciona de zona local es que la vista *Scheduled runs* muestra las horas en la
+zona del equipo desde el que se abre el portal.
+
+En la organización del agente propio se borró todo lo creado (repositorio, también de la papelera,
+definición, carpeta y autorización del pool, que volvió a los mismos 46 pipelines). En la organización
+personal queda la definición `u1-cron-utc`, desactivada.
+
 ## Otras observaciones
 
 - El agente gratuito asigna tres o cuatro trabajos seguidos y luego pasa unos cinco minutos sin asignar ninguno. Una cola de diez jobs de diez segundos tardó veinte minutos.
@@ -268,12 +308,12 @@ se borró al terminar.
 
 - Que un pipeline lea con `ps` un secreto en los argumentos de un proceso de otro pipeline. En la segunda tanda del agente propio, el proceso superviviente sí se encontró desde otro pipeline por sus argumentos, pero no llevaba ningún secreto.
 - `docker login` real entre pipelines de un agente propio, y si un contenedor lanzado con `docker run -d` sobrevive al job (el agente propio de las pruebas no tiene Docker).
-- El desfase del cron en los días de cambio de hora.
+- El desfase del cron en los días de cambio de hora, y el cron en horario de verano (la prueba se hizo en invierno, con UTC+1).
 - Cancelar una ejecución mientras está en cola (la documentación dice que se cancela entera).
 - El «retirement error» que la documentación anuncia para las tareas retiradas: el 27/11 solo había avisos.
 
 ## Qué queda creado en la organización
 
-Repositorio `pruebas-articulo-pipelines`, 42 pipelines en `\pruebas-articulo` (los dos programados, desactivados), los grupos `prod-credentials` y `grupo-protegido` con sus checks de rama, `grupo-lock` con su check de bloqueo exclusivo y `grupo-especial`, los *environments* `pruebas-prod` (con check de bloqueo exclusivo) y `pruebas-r1`, y 66 ejecuciones. Todos los secretos son ficticios. La política de rama que se añadió a `main` para una prueba está retirada.
+Repositorio `pruebas-articulo-pipelines`, 43 pipelines en `\pruebas-articulo` (los tres programados, desactivados), los grupos `prod-credentials` y `grupo-protegido` con sus checks de rama, `grupo-lock` con su check de bloqueo exclusivo y `grupo-especial`, los *environments* `pruebas-prod` (con check de bloqueo exclusivo) y `pruebas-r1`, y 67 ejecuciones. Todos los secretos son ficticios. La política de rama que se añadió a `main` para una prueba está retirada.
 
 En la organización del agente propio no queda nada, tampoco tras la segunda tanda: los repositorios (también de la papelera), los pipelines, su carpeta y la autorización del pool se borraron al terminar, y los ficheros de marca y los procesos de prueba del agente también. Los permisos del pool quedaron con los mismos 46 pipelines que antes. Se puede borrar todo sin afectar al resto del proyecto.

@@ -22,8 +22,8 @@ compatibility: >
 metadata:
   verified: "2026-11-27"
   sources: >
-    Microsoft Learn (azure/devops/pipelines) y 73 ejecuciones reales en Azure DevOps
-    Services el 27/11/2026 (agente de Microsoft y agente propio Linux)
+    Microsoft Learn (azure/devops/pipelines) y 75 ejecuciones reales en Azure DevOps
+    Services el 27 y el 28/11/2026 (agente de Microsoft y agente propio Linux)
 ---
 
 # Azure Pipelines con seguridad estricta
@@ -77,7 +77,7 @@ Cada una tiene detras una forma concreta de filtrar un secreto o de ejecutar cod
 ajeno; el detalle, el porque y la fuente estan en `references/security.md`.
 
 Las referencias dicen de donde sale cada afirmacion: de Microsoft Learn (con su enlace o
-etiqueta), **[OBSERVADO]** en ejecuciones reales el 27/11/2026, practica general de Linux
+etiqueta), **[OBSERVADO]** en ejecuciones reales el 27 y el 28/11/2026, practica general de Linux
 (**[PRACTICA GENERAL, no doc de MS]**), criterio propio o inferencia, o **NO CONFIRMADO**.
 Al explicar o revisar, no presentes como documentado lo que solo esta observado o
 inferido, ni como seguro lo no confirmado: una observacion es de un dia, una organizacion
